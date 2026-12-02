@@ -188,7 +188,7 @@ tr.tot td{font-weight:600}
 .topics td.n{text-align:right;font-variant-numeric:tabular-nums}
 footer{margin-top:24px;color:#888;font-size:12px}
 .legend i.brkswatch{background:#ececec;border:1px solid #bbb}
-.blk,.legend i{filter:saturate(var(--sat,1)) hue-rotate(var(--hue,0deg))}
+.blk,.legend i{filter:saturate(var(--sat,1)) hue-rotate(var(--hue,0deg)) brightness(var(--bri,1))}
 .legend i{position:relative}
 .blk.patgroup .bname,.blk.patgroup .bmeta{display:inline-block;background:rgba(255,255,255,.88);color:#000;padding:0 3px;border-radius:2px}
 @media print{.controls{display:none} body{margin:10mm}}
@@ -204,6 +204,10 @@ document.getElementById('pal').addEventListener('change',function(e){
  var p=PALETTES[e.target.value];
  for(var i=0;i<NSLOTS;i++){var c=p[i%p.length];document.body.style.setProperty('--c'+i,c);document.body.style.setProperty('--f'+i,lum(c)>0.35?'#111':'#fff');}
  document.getElementById('palhex').textContent=JSON.stringify(p.slice(0,NUSED));
+});
+document.getElementById('bri').addEventListener('input',function(e){
+ document.body.style.setProperty('--bri',(e.target.value/100).toString());
+ document.getElementById('briv').textContent=(e.target.value/100).toFixed(2);
 });
 document.getElementById('hue').addEventListener('input',function(e){
  document.body.style.setProperty('--hue',e.target.value+'deg');
@@ -227,7 +231,7 @@ def render(cfg, schedules, source=""):
     parts = [f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
              f'<meta name="viewport" content="width=device-width,initial-scale=1">'
              f'<title>{_e(cfg.title)}</title><style>{CSS}</style></head>'
-             f'<body style="--sat:{float(cfg.style.get("saturation", 0.6)):g};--hue:{int(cfg.style.get("hue", 0))}deg;{palette_vars(cfg.palette)}">']
+             f'<body style="--sat:{float(cfg.style.get("saturation", 0.6)):g};--hue:{int(cfg.style.get("hue", 0))}deg;--bri:{float(cfg.style.get("brightness", 1.0)):g};{palette_vars(cfg.palette)}">']
     parts.append(f'<h1>{_e(cfg.title)}</h1>')
     parts.append(f'<p class="sub">{len(cfg.sequence)} topics, {_hours(total)} h of content; '
                  f'{cfg.days} days, {fmt_hhmm(cfg.day_start)}&ndash;{fmt_hhmm(cfg.day_end)}; '
@@ -246,6 +250,9 @@ def render(cfg, schedules, source=""):
                  f'<output id="satv">{sat / 100:.2f}</output></label>')
     parts.append(f'<label class="sat">Hue <input type="range" id="hue" min="-180" max="180" value="{hue}">'
                  f'<output id="huev">{hue}&deg;</output></label>')
+    bri = int(round(100 * float(cfg.style.get("brightness", 1.0))))
+    parts.append(f'<label class="sat">Brightness <input type="range" id="bri" min="50" max="150" value="{bri}">'
+                 f'<output id="briv">{bri / 100:.2f}</output></label>')
     opts = '<option value="day.json">day.json</option>' + "".join(
         f'<option value="{_e(n)}">{_e(n)}</option>' for n in PRESETS)
     parts.append(f'<label class="sat">Palette <select id="pal">{opts}</select></label>'

@@ -37,7 +37,8 @@
   },
   "style": {
     "saturation": 0.6,
-    "hue": 0
+    "hue": 0,
+    "brightness": 1.0
   },
   "flex": {
     "short_break_shift_min": 15,
