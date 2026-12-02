@@ -1,5 +1,5 @@
 """Text report of every mode: fit, badness breakdown, checks, and the sequence."""
-from .config import fmt_hhmm
+from .config import fmt_dur, fmt_hhmm
 
 
 def summary_lines(cfg, schedules):
@@ -41,9 +41,9 @@ def report_lines(cfg, schedules):
         for d in range(cfg.days):
             brs = ", ".join(f"{b.name} {fmt_hhmm(b.start)}-{fmt_hhmm(b.end)}" for b in s.day_breaks[d])
             out.append(f"  {cfg.day_labels[d]} breaks: {brs}")
-    out += ["", "== Sequence", f"  {'#':>2}  {'id':<6} {'topic':<28} {'h':>5}  {'who':<8} {'cum h':>6}"]
+    out += ["", "== Sequence", f"  {'#':>2}  {'id':<6} {'topic':<28} {'h:mm':>5}  {'who':<8} {'cum':>6}"]
     acc = 0
     for n, t in enumerate(cfg.seq_topics, 1):
         acc += t.minutes
-        out.append(f"  {n:>2}  {t.id:<6} {t.name[:28]:<28} {t.minutes / 60:>5g}  {who(cfg, t.instructors):<8} {acc / 60:>6g}")
+        out.append(f"  {n:>2}  {t.id:<6} {t.name[:28]:<28} {fmt_dur(t.minutes):>5}  {who(cfg, t.instructors):<8} {fmt_dur(acc):>6}")
     return out

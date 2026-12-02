@@ -3,7 +3,7 @@ import html
 import json
 from datetime import datetime, timezone
 
-from .config import fmt_hhmm
+from .config import fmt_dur, fmt_hhmm
 
 PX_PER_MIN = 1.6
 
@@ -88,7 +88,7 @@ def _e(s):
 
 
 def _hours(m):
-    return f"{m / 60:g}"
+    return fmt_dur(m)
 
 
 def _span(cfg, sched):
@@ -137,7 +137,7 @@ def _grid(cfg, sched):
             who = who_label(cfg, tp.instructors)
             part = f" ({p.part}/{p.nparts})" if p.nparts > 1 else ""
             h = p.minutes * PX_PER_MIN
-            tip = f"{tp.name}{part}\n{fmt_hhmm(p.start)}-{fmt_hhmm(p.end)} ({p.minutes} min of {tp.minutes})\n{who}"
+            tip = f"{tp.name}{part}\n{fmt_hhmm(p.start)}-{fmt_hhmm(p.end)} ({fmt_dur(p.minutes)} of {fmt_dur(tp.minutes)})\n{who}"
             size = "tiny" if h < 26 else ("small" if h < 52 else "")
             out.append(
                 f'<div class="blk {size} {cls}" style="top:{top(p.start):.1f}px;height:{h:.1f}px;'
@@ -156,7 +156,7 @@ def _section(cfg, sched, active):
     status = "does not fit" if sched.overflow else ("has errors" if errs else "fits")
     if cfg.development:
         out.append(
-            f'<p class="summary"><b>{_e(sched.title)}</b>: {status}. Free time {_hours(sched.idle_minutes)} h.</p>')
+            f'<p class="summary"><b>{_e(sched.title)}</b>: {status}. Free time {_hours(sched.idle_minutes)}.</p>')
     out.append(_grid(cfg, sched))
     if sched.overflow:
         out.append('<div class="overflow"><b>Not placed (no room left):</b><ul>')
@@ -274,7 +274,7 @@ def render(cfg, schedules, source=""):
              f'<body style="--sat:{float(cfg.style.get("saturation", 0.6)):g};--hue:{int(cfg.style.get("hue", 0))}deg;--bri:{float(cfg.style.get("brightness", 1.0)):g};{palette_vars(cfg.palette)}">']
     parts.append(f'<h1>{_e(cfg.title)}</h1>')
     if cfg.development:
-        parts.append(f'<p class="sub">{len(cfg.sequence)} topics, {_hours(total)} h of content; '
+        parts.append(f'<p class="sub">{len(cfg.sequence)} topics, {_hours(total)} of content; '
                      f'{cfg.days} days, {fmt_hhmm(cfg.day_start)}&ndash;{fmt_hhmm(cfg.day_end)}; '
                      f'grid step {cfg.resolution} min.</p>')
     if not cfg.development:

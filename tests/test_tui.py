@@ -36,8 +36,8 @@ class TestTuiHelpers(unittest.TestCase):
         self.assertEqual([r.values[-1] for r in vrows][:3], ["x", "x", ""])
         self.assertEqual(vrows[1].values[2:4], ["x", "x"])  # Introduction: both
         _, _, cum = tui.topics_computed(vcols, vrows)
-        self.assertEqual([c[0] for c in cum][:3], ["3.00", "4.00", ""])
-        self.assertIn("2 in this class: 4 h", tui.topics_count_line(vcols, vrows, d))
+        self.assertEqual([c[0] for c in cum][:3], ["3:00", "4:00", ""])
+        self.assertIn("2 in this class: 4:00 h", tui.topics_count_line(vcols, vrows, d))
         ocols, orows = tui.topics_from_view(vcols, vrows, ["A", "B"])
         self.assertEqual(ocols, ["id", "name", "hours", "instructors", "in"])
         self.assertEqual(orows[0].values, ["T2", "Foundations", "3.0", "A", "x"])

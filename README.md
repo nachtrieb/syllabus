@@ -21,7 +21,8 @@ instructor). Python 3 standard library only.
   (color-blind-safe).
 - `topics.csv`: `id,name,hours,instructors,in`. Row order is the teaching
   order; `in` = `x` for topics taught in this class (blank keeps a topic on file
-  but out of the class). Instructor keys are joined by `;` (e.g. `A;B`). In the
+  but out of the class). `hours` is a duration: `1:05` (h:mm, 1 hour 5 min)
+  or decimal hours (`1.25`); the editor and reports show h:mm. Instructor keys are joined by `;` (e.g. `A;B`). In the
   editor this is one screen: a toggle per instructor, `in`, `[ ]` to reorder,
   and cumulative hours. (An older `sequence.csv` is read if `topics.csv` has no
   `in` column; the editor folds it in on the next save.)

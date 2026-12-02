@@ -12,6 +12,7 @@ Files:
 
 All times are handled internally as integer minutes since midnight.
 """
+import re
 import csv
 import io
 import json
@@ -141,15 +142,28 @@ def fmt_hhmm(minutes):
 
 
 def hours_to_minutes(text, where=""):
-    """Convert an hours string such as '1.5' or '0.1' to integer minutes, exactly."""
+    """Duration to integer minutes, exactly: h:mm ('1:05' = 65) or decimal hours ('1.5', '0.1')."""
     from decimal import Decimal, InvalidOperation
+    t = str(text).strip()
+    m = re.fullmatch(r"(\d+):(\d\d)", t)
+    if m:
+        if int(m.group(2)) > 59:
+            raise ValueError(f"{where}: bad duration {text!r} (minutes must be 00-59)")
+        return int(m.group(1)) * 60 + int(m.group(2))
     try:
-        m = Decimal(str(text).strip()) * 60
+        mins = Decimal(t) * 60
     except InvalidOperation:
-        raise ValueError(f"{where}: bad hours {text!r}")
-    if m != m.to_integral_value():
+        raise ValueError(f"{where}: bad duration {text!r} (use h:mm, e.g. 1:05, or hours, e.g. 1.25)")
+    if mins != mins.to_integral_value():
         raise ValueError(f"{where}: {text} h is not a whole number of minutes")
-    return int(m)
+    return int(mins)
+
+
+def fmt_dur(minutes):
+    """Duration as h:mm, e.g. 65 -> '1:05'."""
+    sign = "-" if minutes < 0 else ""
+    minutes = abs(int(minutes))
+    return f"{sign}{minutes // 60}:{minutes % 60:02d}"
 
 
 @dataclass

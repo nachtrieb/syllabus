@@ -384,7 +384,7 @@ def topics_to_view(cols, rows, keys, seq_ids=None):
     if "in" not in cols and seq_ids is not None:
         pos = {t: i for i, t in enumerate(seq_ids)}
         recs.sort(key=lambda rec: pos.get(rec[0].get("id", ""), len(pos)))  # stable: others keep file order
-    vcols = ["id", "name"] + list(keys) + ["hours", "in"]
+    vcols = ["id", "name"] + list(keys) + ["hours", "in"]  # hours: h:mm or decimal
     kinds = ["text", "text"] + ["mark"] * len(keys) + ["num", "mark"]
     out = []
     for d, have, inside in recs:
@@ -440,34 +440,35 @@ def capacity_minutes(config_dir, both=False):
         return None
 
 
-def _hours(text):
+def _minutes(text):
+    """Duration cell (h:mm or decimal hours) to minutes, or None."""
     try:
-        return float(text)
+        return cfgmod.hours_to_minutes(text)
     except (TypeError, ValueError):
         return None
 
 
 def topics_computed(vcols, rows):
-    """Cumulative hours over the topics marked 'in' (blank for the others)."""
+    """Cumulative duration (h:mm) over the topics marked 'in' (blank for the others)."""
     ih, iin = vcols.index("hours"), vcols.index("in")
-    out, acc = [], 0.0
+    out, acc = [], 0
     for r in rows:
         if r.values[iin] == TOGGLE_ON:
-            acc += _hours(r.values[ih]) or 0.0
-            out.append([f"{acc:.2f}"])
+            acc += _minutes(r.values[ih]) or 0
+            out.append([cfgmod.fmt_dur(acc)])
         else:
             out.append([""])
-    return ["cum h"], ["num"], out
+    return ["cum"], ["num"], out
 
 
 def topics_count_line(vcols, rows, config_dir):
     ih, iin = vcols.index("hours"), vcols.index("in")
     inside = [r for r in rows if r.values[iin] == TOGGLE_ON]
-    total = sum(_hours(r.values[ih]) or 0.0 for r in inside)
-    text = f"{len(rows)} topics, {len(inside)} in this class: {total:g} h"
+    total = sum(_minutes(r.values[ih]) or 0 for r in inside)
+    text = f"{len(rows)} topics, {len(inside)} in this class: {cfgmod.fmt_dur(total)} h"
     cap = capacity_minutes(config_dir, both=True)
     if cap:
-        text += f"; room {cap[0] / 60:g} h, at most {cap[1] / 60:g} h stretched"
+        text += f"; room {cfgmod.fmt_dur(cap[0])} h, at most {cfgmod.fmt_dur(cap[1])} h stretched"
     return text
 
 
@@ -478,7 +479,7 @@ def row_warning(fname, r, vcols, keys):
         return "?? unknown instructor " + ",".join(r.extra)
     if not any(r.values[vcols.index(k)] == TOGGLE_ON for k in keys):
         return "?? no instructor"
-    if _hours(r.values[vcols.index("hours")]) is None:
+    if _minutes(r.values[vcols.index("hours")]) is None:
         return "?? hours"
     return ""
 
@@ -512,12 +513,12 @@ def table_screen(stdscr, config_dir, fname):
         return struct_dirty or any(r.dirty(i) for r in rows for i in range(len(cols)))
 
     def shown(i, v):
-        """Cell text as displayed: marks as ■/·, numbers right-aligned to 2 decimals."""
+        """Cell text as displayed: marks as ■/·, durations as h:mm (the file keeps what was typed)."""
         if kinds[i] == "mark":
             return "■" if v == TOGGLE_ON else "·"
         if kinds[i] == "num":
-            f = _hours(v)
-            return f"{f:.2f}" if f is not None else v
+            m = _minutes(v)
+            return cfgmod.fmt_dur(m) if m is not None else v
         return v
 
     while True:
@@ -567,7 +568,7 @@ def table_screen(stdscr, config_dir, fname):
             y, r = y0 + k, rows[ri]
             out_of_class = iin is not None and r.values[iin] != TOGGLE_ON
             past_room = iin is not None and ri < len(c_vals) and room and c_vals[ri][0] \
-                and float(c_vals[ri][0]) > room[0] / 60 + 1e-9
+                and _minutes(c_vals[ri][0]) > room[0]
             gray_row = out_of_class or past_room
             safe_addstr(stdscr, y, 0, f"{ri + 1:>3} ", cp(C_LABEL) | (curses.A_BOLD if ri == cy else 0))
             x = 5
@@ -594,9 +595,9 @@ def table_screen(stdscr, config_dir, fname):
                     v = v.rjust(wd)
                 if v.startswith("??"):
                     cattr = cp(C_PRIOR)
-                elif iin is not None and room and v.strip() and float(v) > room[0] / 60 + 1e-9:
+                elif iin is not None and room and v.strip() and _minutes(v.strip()) > room[0]:
                     # past the nominal room: amber while stretching could fit it, red beyond the stretch limit
-                    cattr = (cp(C_PRIOR) if float(v) <= room[1] / 60 + 1e-9 else cp(C_OVER)) | curses.A_BOLD
+                    cattr = (cp(C_PRIOR) if _minutes(v.strip()) <= room[1] else cp(C_OVER)) | curses.A_BOLD
                 else:
                     cattr = cp(C_CAT)
                 safe_addstr(stdscr, y, x, v[:wd].ljust(wd), cattr)

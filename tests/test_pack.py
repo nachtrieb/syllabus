@@ -105,6 +105,18 @@ class TestConfig(unittest.TestCase):
         with self.assertRaises(ValueError):
             config.hours_to_minutes("0.33")
 
+    def test_hmm_durations(self):
+        self.assertEqual(config.hours_to_minutes("1:05"), 65)
+        self.assertEqual(config.hours_to_minutes("0:45"), 45)
+        self.assertEqual(config.hours_to_minutes(" 12:00 "), 720)
+        for bad in ("1:5", "1:60", "1:05:00", ":30"):
+            with self.assertRaises(ValueError):
+                config.hours_to_minutes(bad)
+        self.assertEqual([config.fmt_dur(m) for m in (65, 45, 720, 0)], ["1:05", "0:45", "12:00", "0:00"])
+        d = make_config(topics=[("X", "Odd", "1:05", "A"), ("Y", "Even", "1.25", "B")], day_overrides={"resolution_min": 5})
+        cfg = config.load(d)
+        self.assertEqual([cfg.topics["X"].minutes, cfg.topics["Y"].minutes], [65, 75])
+
     def test_resolution_enforced(self):
         d = make_config(topics=[("X", "Odd", "0.1", "A")])
         with self.assertRaises(config.ConfigError) as e:
