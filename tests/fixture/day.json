@@ -42,19 +42,39 @@
     "brightness": 1.0
   },
   "flex": {
-    "short_break_shift_min": 15,
-    "lunch_shift_min": 15,
-    "lunch_resize_min": 15,
-    "lunch_min_minutes": 60,
-    "min_session_min": 30
+    "min_session_min": 30,
+    "max_early_start_min": 0,
+    "max_late_end_min": 0,
+    "short": {
+      "max_shift_min": 15,
+      "max_cut_min": 0,
+      "max_stretch_min": 0
+    },
+    "lunch": {
+      "max_shift_min": 15,
+      "max_cut_min": 15,
+      "max_stretch_min": 15
+    }
   },
   "weights": {
     "pause_short_break": 1.0,
     "pause_lunch": 2.0,
     "pause_overnight": 3.0,
     "short_piece_threshold_min": 30,
-    "short_piece_per_15min": 4.0,
-    "shift_per_15min": 1.0,
-    "resize_per_15min": 1.5
+    "short_piece_per_5min": 1.3333333333333333,
+    "time_conflict_per_5min": 10.0,
+    "instructor_conflict_per_5min": 10.0,
+    "early_start_per_5min": 10.0,
+    "late_end_per_5min": 1.0,
+    "short": {
+      "shift_per_5min": 0.3333333333333333,
+      "cut_per_5min": 0.5,
+      "stretch_per_5min": 0.5
+    },
+    "lunch": {
+      "shift_per_5min": 0.3333333333333333,
+      "cut_per_5min": 0.5,
+      "stretch_per_5min": 0.5
+    }
   }
 }

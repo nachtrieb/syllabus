@@ -18,22 +18,79 @@ import json
 import os
 from dataclasses import dataclass, field
 
+# Limits on how far each break may move or change length (minutes; "up to": only
+# multiples of resolution_min are tried). Per break kind.
 DEFAULT_FLEX = {
-    "short_break_shift_min": 15,
-    "lunch_shift_min": 15,
-    "lunch_resize_min": 15,
-    "lunch_min_minutes": 60,
     "min_session_min": 30,
+    "max_early_start_min": 30,
+    "max_late_end_min": 15,
+    "short": {"max_shift_min": 15, "max_cut_min": 5, "max_stretch_min": 10},
+    "lunch": {"max_shift_min": 15, "max_cut_min": 30, "max_stretch_min": 15},
 }
+# Badness weights. Break costs are piecewise linear (convex) in start s and length d:
+#   shift_per_5min * |s - s0|/5 + cut_per_5min * max(0, d0 - d)/5 + stretch_per_5min * max(0, d - d0)/5
 DEFAULT_WEIGHTS = {
     "pause_short_break": 1.0,
     "pause_lunch": 2.0,
     "pause_overnight": 3.0,
     "short_piece_threshold_min": 30,
-    "short_piece_per_15min": 4.0,
-    "shift_per_15min": 1.0,
-    "resize_per_15min": 1.5,
+    "short_piece_per_5min": 1.5,
+    "time_conflict_per_5min": 10.0,
+    "instructor_conflict_per_5min": 10.0,
+    "early_start_per_5min": 10.0,
+    "late_end_per_5min": 1.0,
+    "short": {"shift_per_5min": 0.25, "cut_per_5min": 5.0, "stretch_per_5min": 0.5},
+    "lunch": {"shift_per_5min": 0.25, "cut_per_5min": 0.5, "stretch_per_5min": 0.5},
 }
+
+
+def _deep_merge(base, over):
+    out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in base.items()}
+    for k, v in (over or {}).items():
+        out[k] = _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def migrate_flex_weights(flex, weights):
+    """Translate pre-2026-12-02 flat flex/weights keys to the per-break-kind form.
+    Returns (flex, weights, notes); unknown keys are kept."""
+    flex, weights, notes = dict(flex or {}), dict(weights or {}), []
+    old = {k: flex.pop(k) for k in ("short_break_shift_min", "lunch_shift_min", "lunch_resize_min", "lunch_min_minutes") if k in flex}
+    if old:
+        notes.append("flex: old keys translated (" + ", ".join(sorted(old)) + ")")
+        sh = flex.setdefault("short", {})
+        lu = flex.setdefault("lunch", {})
+        if "short_break_shift_min" in old:
+            sh.setdefault("max_shift_min", old["short_break_shift_min"])
+            sh.setdefault("max_cut_min", 0)
+            sh.setdefault("max_stretch_min", 0)
+        if "lunch_shift_min" in old:
+            lu.setdefault("max_shift_min", old["lunch_shift_min"])
+        if "lunch_resize_min" in old:
+            lu.setdefault("max_cut_min", old["lunch_resize_min"])
+            lu.setdefault("max_stretch_min", old["lunch_resize_min"])
+    oldw = {k: weights.pop(k) for k in ("shift_per_15min", "resize_per_15min", "short_piece_per_15min") if k in weights}
+    if oldw:
+        notes.append("weights: old per-15-min keys translated to per 5 min (" + ", ".join(sorted(oldw)) + ")")
+        if "short_piece_per_15min" in oldw:
+            weights.setdefault("short_piece_per_5min", oldw["short_piece_per_15min"] / 3)
+        for kind in ("short", "lunch"):
+            w = weights.setdefault(kind, {})
+            if "shift_per_15min" in oldw:
+                w.setdefault("shift_per_5min", oldw["shift_per_15min"] / 3)
+            if "resize_per_15min" in oldw:
+                w.setdefault("cut_per_5min", oldw["resize_per_15min"] / 3)
+                w.setdefault("stretch_per_5min", oldw["resize_per_15min"] / 3)
+    return flex, weights, notes
+
+
+def break_cost(w, s, s0, d, d0):
+    """Convex, piecewise-linear cost of a break at start s, length d (nominal s0, d0)."""
+    return (w["shift_per_5min"] * abs(s - s0) / 5
+            + w["cut_per_5min"] * max(0, d0 - d) / 5
+            + w["stretch_per_5min"] * max(0, d - d0) / 5)
+
+
 
 
 
@@ -135,6 +192,7 @@ class Config:
     breaks: list
     instructors: dict  # the standing roster: key -> {"name"}, in day.json order
     development: bool  # page shows the style controls
+    solver: str  # "dp" (standard library) or "cvxpy" (LP; needs pip install cvxpy)
     style: dict  # {"saturation": 0..1, "hue": degrees, "brightness": 0.5..1.5, "palette": [colours]}
     flex: dict
     weights: dict
@@ -274,13 +332,17 @@ def load(config_dir):
     if prev > day_end:
         errors.append("day.json: breaks run past day_end")
 
-    flex = dict(DEFAULT_FLEX, **day.get("flex", {}))
-    for k in ("short_break_shift_min", "lunch_shift_min", "lunch_resize_min", "lunch_min_minutes", "min_session_min"):
-        if not isinstance(flex[k], int) or flex[k] < 0:
-            errors.append(f"day.json flex.{k}: must be a non-negative integer")
-        else:
-            need_multiple(flex[k], f"day.json flex.{k}")
-    weights = dict(DEFAULT_WEIGHTS, **day.get("weights", {}))
+    if day.get("solver", "dp") not in ("dp", "cvxpy"):
+        errors.append("day.json solver: must be \"dp\" or \"cvxpy\"")
+    mflex, mweights, notes = migrate_flex_weights(day.get("flex"), day.get("weights"))
+    warnings += notes
+    flex = _deep_merge(DEFAULT_FLEX, mflex)
+    weights = _deep_merge(DEFAULT_WEIGHTS, mweights)
+    lim = [(k, flex[k]) for k in ("min_session_min", "max_early_start_min", "max_late_end_min")]
+    lim += [(f"{kind}.{k}", v) for kind in ("short", "lunch") for k, v in flex[kind].items()]
+    for k, v in lim:
+        if not isinstance(v, int) or v < 0:
+            errors.append(f"day.json flex.{k}: must be a non-negative integer (minutes)")
 
     instructors = dict(day.get("instructors", {}))
     instructors.pop("both", None)  # pre-v2 files had a 'both' entry; colours now come from the palette
@@ -369,6 +431,6 @@ def load(config_dir):
         title=day.get("title", "Syllabus"),
         resolution=res, days=ndays, day_labels=labels,
         day_start=day_start, day_end=day_end, breaks=breaks,
-        instructors=instructors, development=bool(day.get("development", True)), style=style, flex=flex, weights=weights,
+        instructors=instructors, development=bool(day.get("development", True)), solver=str(day.get("solver", "dp")), style=style, flex=flex, weights=weights,
         topics=topics, sequence=sequence, timetable=timetable, warnings=warnings,
     )

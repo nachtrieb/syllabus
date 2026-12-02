@@ -91,15 +91,24 @@ def _hours(m):
     return f"{m / 60:g}"
 
 
+def _span(cfg, sched):
+    """Grid range: the published day, widened to any early start or late end."""
+    spans = sched.day_spans or []
+    lo = min([cfg.day_start] + [a for a, _ in spans])
+    hi = max([cfg.day_end] + [b for _, b in spans])
+    return lo, hi
+
+
 def _grid(cfg, sched):
-    top = lambda t: (t - cfg.day_start) * PX_PER_MIN
-    H = (cfg.day_end - cfg.day_start) * PX_PER_MIN
+    lo, hi = _span(cfg, sched)
+    top = lambda t: (t - lo) * PX_PER_MIN
+    H = (hi - lo) * PX_PER_MIN
     out = ['<div class="grid">']
     # time axis
     out.append(f'<div class="axis"><div class="colhead">&nbsp;</div><div class="colbody" style="height:{H:.1f}px">')
-    t = cfg.day_start
-    while t <= cfg.day_end:
-        if t % 60 == 0 or t == cfg.day_start or t == cfg.day_end:
+    t = lo
+    while t <= hi:
+        if t % 60 == 0 or t in (lo, hi, cfg.day_start, cfg.day_end):
             out.append(f'<div class="tlabel major" style="top:{top(t):.1f}px">{fmt_hhmm(t).replace(":", "")}</div>')
         elif t % 30 == 0:
             out.append(f'<div class="tlabel minor" style="top:{top(t):.1f}px">{fmt_hhmm(t).replace(":", "")}</div>')
@@ -108,8 +117,12 @@ def _grid(cfg, sched):
     for d in range(cfg.days):
         out.append(f'<div class="day"><div class="colhead">{_e(cfg.day_labels[d])}</div>')
         out.append(f'<div class="colbody" style="height:{H:.1f}px">')
-        t = cfg.day_start
-        while t <= cfg.day_end:
+        if lo < cfg.day_start:
+            out.append(f'<div class="offhours" style="top:0;height:{top(cfg.day_start):.1f}px"></div>')
+        if hi > cfg.day_end:
+            out.append(f'<div class="offhours" style="top:{top(cfg.day_end):.1f}px;height:{(hi - cfg.day_end) * PX_PER_MIN:.1f}px"></div>')
+        t = lo
+        while t <= hi:
             cls = "hline major" if t % 60 == 0 else "hline"
             out.append(f'<div class="{cls}" style="top:{top(t):.1f}px"></div>')
             t += cfg.resolution
@@ -182,6 +195,7 @@ h1{font-size:22px;margin:0 0 4px} h3{font-size:15px;margin:18px 0 6px}
 .tlabel.minor{font-size:10px;color:#999}
 .hline{position:absolute;left:0;right:0;border-top:1px solid #eee}
 .hline.major{border-top:1px solid #ccc}
+.offhours{position:absolute;left:0;right:0;background:#f3f0ea;border-top:1px dashed #b9a98a;border-bottom:1px dashed #b9a98a}
 .brk{position:absolute;left:0;right:0;background:repeating-linear-gradient(45deg,#ececec,#ececec 6px,#f8f8f8 6px,#f8f8f8 12px);
  color:#666;font-size:11px;display:flex;align-items:center;justify-content:center;border-top:1px solid #bbb;border-bottom:1px solid #bbb}
 .brk.lunch{font-size:12px;font-weight:600}

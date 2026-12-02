@@ -28,12 +28,14 @@ def report_lines(cfg, schedules):
                + (f"   (on the roster, not teaching: {', '.join(idle)})" if idle else ""))
     for s in schedules:
         out += ["", f"== {s.title}  (badness {s.badness:g})"]
+        if s.solver_note:
+            out.append(f"  solver: {s.solver_note}")
         for sev, text in s.problems:
             out.append(f"  [{sev}] {text}")
         for tid, m in s.overflow:
             out.append(f"  [not placed] {cfg.topics[tid].name}: {m} min")
         for i in s.items:
-            out.append(f"  {i.cost:5g}  {i.text}")
+            out.append(f"  {i.cost:6.2f}  {i.text}")
         if not s.items:
             out.append("  no badness")
         for d in range(cfg.days):

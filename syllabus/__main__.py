@@ -2,6 +2,7 @@
 
   python3 -m syllabus build [--config DIR] [--out FILE]   write the HTML schedule
   python3 -m syllabus check [--config DIR]                print a text summary of every mode
+  --solver dp|cvxpy   override day.json "solver" (cvxpy: the shortest path as an LP)
   python3 -m syllabus edit  [--config DIR]                curses editor for the config files
 """
 import argparse
@@ -15,10 +16,10 @@ from .safeio import safe_write
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def build(config_dir, out_path):
-    """Load, pack, render, write. Returns (schedules, out_path). Raises ConfigError."""
+def build(config_dir, out_path, solver=None):
+    """Load, pack, render, write. Returns (cfg, schedules). Raises ConfigError."""
     cfg = config.load(config_dir)
-    schedules = pack.all_schedules(cfg)
+    schedules = pack.all_schedules(cfg, solver)
     text = render.render(cfg, schedules, source=os.path.relpath(config_dir))
     safe_write(out_path, text, make_backup=False)
     return cfg, schedules
@@ -29,17 +30,18 @@ def main(argv=None):
     ap.add_argument("command", choices=["build", "check", "edit"])
     ap.add_argument("--config", default=os.path.join(HERE, "config"))
     ap.add_argument("--out", default=os.path.join(HERE, "out", "schedule.html"))
+    ap.add_argument("--solver", choices=["dp", "cvxpy"], default=None)
     a = ap.parse_args(argv)
     if a.command == "edit":
         from . import tui
         return tui.main(a.config, a.out)
     try:
         if a.command == "build":
-            cfg, schedules = build(a.config, a.out)
+            cfg, schedules = build(a.config, a.out, a.solver)
             print(f"wrote {a.out}")
         else:
             cfg = config.load(a.config)
-            schedules = pack.all_schedules(cfg)
+            schedules = pack.all_schedules(cfg, a.solver)
     except config.ConfigError as e:
         print("Config errors:", file=sys.stderr)
         for err in e.errors:

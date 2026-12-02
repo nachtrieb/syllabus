@@ -10,4 +10,4 @@
   regenerate with the build command (N.4).
 - Curses key assignments: `ctrl_bindings.md`.
 - Commit trailer: `Co-Authored-By: Claude <noreply@anthropic.com>` plus the session line.
-- No external dependencies: Python 3 standard library only.
+- No required dependencies: Python 3 standard library only. Optional: `cvxpy` (with scipy, numpy; bundles HiGHS) for `--solver cvxpy`; tested with cvxpy 1.9.4.
