@@ -77,6 +77,9 @@ class TestTuiHelpers(unittest.TestCase):
         self.assertEqual(vals[0], ["Introduction", "1", "x", "x", "1"])
         self.assertEqual(vals[1], ["Foundations", "3", "x", "", "4"])
         self.assertEqual(vals[-1][-1], "11.5")
+        # only instructors involved in the sequence get a column
+        heads, _, vals = tui.computed_columns(d, "sequence.csv", rows[1:2])  # Foundations: A only
+        self.assertEqual(heads, ["topic", "hours", "Instructor A", "cum h"])
 
     def test_wrap_status(self):
         text = "a move | Enter next line | e edit | n new | x delete | Ctrl-T save | Ctrl-X quit"

@@ -348,7 +348,8 @@ def column_layout(headings, natural, kinds, avail):
 def computed_columns(config_dir, fname, rows):
     """Read-only columns shown after the editable ones: (headings, kinds, values per row).
 
-    sequence.csv: topic, hours, one mark column per roster instructor, cumulative hours.
+    sequence.csv: topic, hours, one mark column per instructor involved in the sequence,
+    cumulative hours.
     timetable.csv: topic name."""
     if fname not in ("sequence.csv", "timetable.csv"):
         return [], [], [[] for _ in rows]
@@ -359,8 +360,15 @@ def computed_columns(config_dir, fname, rows):
         topics = {}
     if fname == "timetable.csv":
         return ["topic"], ["text"], [[topics.get(r.values[-1], {}).get("name", "")] for r in rows]
-    keys = instructor_keys(config_dir)
+    roster = instructor_keys(config_dir)
     names = instructor_names(config_dir)
+    # only instructors involved in this sequence (roster order); updates as rows change
+    involved = set()
+    for r in rows:
+        t = topics.get(r.values[0])
+        if t:
+            involved.update(cfgmod.parse_instructors(t.get("instructors", t.get("instructor", "")), roster))
+    keys = [k for k in roster if k in involved]
     heads = ["topic", "hours"] + [names.get(k, k) for k in keys] + ["cum h"]
     kinds = ["text", "num"] + ["mark"] * len(keys) + ["num"]
     out, acc = [], 0.0
