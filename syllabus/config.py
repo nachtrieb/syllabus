@@ -140,6 +140,12 @@ class Config:
     warnings: list = field(default_factory=list)
 
     @property
+    def teaching(self):
+        """Roster keys (day.json order) of instructors who teach at least one topic in the sequence."""
+        used = {k for t in self.sequence for k in self.topics[t].instructors}
+        return [k for k in self.instructors if k in used]
+
+    @property
     def seq_topics(self):
         return [self.topics[t] for t in self.sequence]
 

@@ -4,7 +4,8 @@ import shutil
 import tempfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SAMPLE = os.path.join(HERE, "config")
+# Tests use their own fixture so that R. can change config/ freely.
+SAMPLE = os.path.join(HERE, "tests", "fixture")
 
 
 def make_config(topics=None, sequence=None, day_overrides=None, timetable=None):

@@ -117,6 +117,24 @@ class TestInstructors(unittest.TestCase):
         self.assertIn("pat2", html)  # C alone -> third pattern
 
 
+    def test_roster_three_teaching_two(self):
+        # R.'s setup: three on the roster, A and C teach; A;C is "Both", B is not on the page.
+        d = make_config(topics=[("X", "One", "1", "A;C"), ("Y", "Two", "1", "A"), ("Z", "Three", "1", "C")],
+                        day_overrides={"instructors": {"A": {"name": "JS", "color": "#0072B2"},
+                                                       "B": {"name": "HR", "color": "#E69F00"},
+                                                       "C": {"name": "RN", "color": "#56B4E9"}}})
+        cfg = config.load(d)
+        self.assertEqual(cfg.teaching, ["A", "C"])
+        from syllabus import render
+        html = render.render(cfg, pack.all_schedules(cfg))
+        self.assertNotIn("HR", html)
+        self.assertIn("JS", html)
+        self.assertIn("RN", html)
+        self.assertIn("Both", html)
+        self.assertNotIn("repeating-linear-gradient(135deg", html)  # A;C uses the team colour, not stripes
+        self.assertIn(cfg.team_color, html)
+
+
 class TestPack(unittest.TestCase):
     def test_sample_both_modes(self):
         cfg = config.load(make_config())

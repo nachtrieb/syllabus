@@ -22,7 +22,7 @@ def _text_color(hex_color):
 
 def who_label(cfg, keys):
     keys = list(keys)
-    if len(keys) > 1 and len(keys) == len(cfg.instructors):
+    if len(keys) > 1 and set(keys) == set(cfg.teaching):
         return "Both" if len(keys) == 2 else "All"
     return " + ".join(cfg.instructors.get(k, {}).get("name", k) for k in keys)
 
@@ -30,15 +30,16 @@ def who_label(cfg, keys):
 def block_fill(cfg, keys):
     """CSS background, text color and class for a block taught by `keys`.
 
-    One instructor: their color. Every instructor: the team color.
+    One instructor: their color. Every instructor who teaches in this class
+    (cfg.teaching, not the whole roster): the team color.
     Any other group: diagonal stripes of the members' colors.
     The class picks the black-and-white pattern (body.mono)."""
     keys = list(keys)
-    order = list(cfg.instructors)
+    order = list(cfg.teaching) or list(cfg.instructors)
     if len(keys) == 1:
         c = cfg.instructors.get(keys[0], {}).get("color", "#999")
         return _e(c), _text_color(c), f"pat{order.index(keys[0]) % 6 if keys[0] in order else 0}"
-    if len(keys) == len(order):
+    if len(keys) > 1 and set(keys) == set(order):
         c = cfg.team_color
         return _e(c), _text_color(c), "patteam"
     cols = [cfg.instructors.get(k, {}).get("color", "#999") for k in keys]
@@ -226,12 +227,14 @@ def render(cfg, schedules, source=""):
                  f'<button data-pal="mono" class="{"on" if mono else ""}">Black &amp; white</button></div>')
     parts.append(f'<label class="sat">Saturation <input type="range" id="sat" min="0" max="100" value="{sat}"></label></div>')
     parts.append('<div class="legend">')
-    for k, v in cfg.instructors.items():
+    teaching = cfg.teaching  # only instructors who teach in this sequence, not the whole roster
+    for k in teaching:
+        v = cfg.instructors[k]
         fill, _, cls = block_fill(cfg, (k,))
         parts.append(f'<span><i class="{cls}" style="background:{fill}"></i>{_e(v.get("name", k))}</span>')
-    if len(cfg.instructors) > 1:
-        fill, _, cls = block_fill(cfg, tuple(cfg.instructors))
-        parts.append(f'<span><i class="{cls}" style="background:{fill}"></i>{"Both" if len(cfg.instructors) == 2 else "All"}</span>')
+    if len(teaching) > 1:
+        fill, _, cls = block_fill(cfg, tuple(teaching))
+        parts.append(f'<span><i class="{cls}" style="background:{fill}"></i>{"Both" if len(teaching) == 2 else "All"}</span>')
     parts.append('<span><i class="brkswatch"></i>Break</span></div>')
     for s in schedules:
         parts.append(_section(cfg, s, s is default))

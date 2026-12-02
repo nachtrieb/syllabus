@@ -14,7 +14,7 @@ def summary_lines(cfg, schedules):
 
 def who(cfg, keys):
     keys = list(keys)
-    if len(keys) > 1 and len(keys) == len(cfg.instructors):
+    if len(keys) > 1 and set(keys) == set(cfg.teaching):
         return "both" if len(keys) == 2 else "all"
     return "+".join(keys)
 
@@ -23,6 +23,9 @@ def report_lines(cfg, schedules):
     out = summary_lines(cfg, schedules)
     for w in cfg.warnings:
         out.append("warning: " + w)
+    idle = [cfg.instructors[k].get("name", k) for k in cfg.instructors if k not in cfg.teaching]
+    out.append("Teaching: " + ", ".join(cfg.instructors[k].get("name", k) for k in cfg.teaching)
+               + (f"   (on the roster, not teaching: {', '.join(idle)})" if idle else ""))
     for s in schedules:
         out += ["", f"== {s.title}  (badness {s.badness:g})"]
         for sev, text in s.problems:

@@ -4,7 +4,7 @@ Run from the repo root: python3 tests/tui_smoke.py  (about 15 s). Prints the edi
 """
 import os, pty, sys, time, select, subprocess, shutil, tempfile, struct, fcntl, termios
 d = tempfile.mkdtemp(); 
-for f in ("day.json","topics.csv","sequence.csv"): shutil.copy("config/"+f, d)
+for f in ("day.json","topics.csv","sequence.csv"): shutil.copy("tests/fixture/"+f, d)
 out = os.path.join(d, "s.html")
 pid, fd = pty.fork()
 if pid == 0:

@@ -28,8 +28,10 @@ Durations, times and shift limits must be multiples of `resolution_min`.
 
 ## The page
 
-Blocks are colored by who teaches: one instructor -> their color; every
-instructor -> `team_color`; any other group -> stripes of the members' colors.
+`instructors` in `day.json` is the standing roster. The page shows only the
+instructors who teach at least one topic in the sequence. Blocks are colored by
+who teaches: one instructor -> their color; everyone teaching this class ->
+`team_color` (labelled Both or All); any other group -> stripes of the members' colors.
 Controls at the top: mode, Color / Black & white (patterns per instructor),
 and a saturation slider. Badness, checks and the sequence are in the editor's
 Results screen and in `python3 -m syllabus check`, not on the page.

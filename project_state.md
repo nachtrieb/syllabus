@@ -51,3 +51,4 @@ skill; safe-save with timestamped backups (N.5).
 
 - 2026-12-02 UTC: kickoff; frame agreed; first build: packer (strict, flexible by exhaustive search + DP over days, timetable check), HTML, curses editor; 20 tests pass. Open: R. to try it on the real topic list.
 - 2026-12-02 UTC: round 2 from R.: fixed edit crash (curses without get_wch on macOS pyenv); per-instructor toggles replace "both" (topics.csv `instructors` = A;B; legacy files still load); add/remove instructor; Okabe-Ito defaults, saturation slider, B&W patterns; badness and sequence moved from HTML to the curses Results screen; wrapped status bar; topics total hours. 27 tests pass.
+- 2026-12-02 UTC: roster: day.json instructors is the standing roster; page and "Both/All" use only instructors teaching in the sequence. Tests now use tests/fixture/ so config/ is R.'s to edit. 28 tests pass.
