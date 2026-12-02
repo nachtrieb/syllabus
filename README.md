@@ -13,8 +13,9 @@ instructor). Python 3 standard library only.
 
 - `day.json`: title, `resolution_min`, `day_labels` (one per day; the number of days is how many labels there are), `day_start`/`day_end`,
   `breaks` (name, start, minutes, kind `short`|`lunch`), `instructors`
-  (the standing roster: key -> name), `style` (`saturation` 0-1, `mono` true
-  for black and white, `palette` list of colors), `flex` limits, badness
+  (the standing roster: key -> name), `style` (`saturation` 0-1, where 0 is
+  black and white; `hue` rotation in degrees, 0 keeps the color-blind-safe
+  palette; `palette` list of colors), `flex` limits, badness
   `weights`. Colors are not assigned to people: the N instructors teaching
   this sequence take the first N palette colors in roster order, and topics
   taught by all of them take color N+1. The default palette is Okabe-Ito
@@ -38,8 +39,8 @@ Durations, times and shift limits must be multiples of `resolution_min`.
 instructors who teach at least one topic in the sequence. Blocks are colored by
 who teaches: one instructor -> their palette color; everyone teaching this
 class -> the next palette color (labelled Both or All); any other group -> stripes of the members' colors.
-Controls at the top: mode, Color / Black & white (patterns per instructor),
-and a saturation slider. Badness, checks and the sequence are in the editor's
+Controls at the top: mode, and saturation and hue sliders (saturation 0 is
+black and white; hue is a development aid). Badness, checks and the sequence are in the editor's
 Results screen and in `python3 -m syllabus check`, not on the page.
 
 ## Modes (toggle at the top of the page)

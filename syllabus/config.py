@@ -42,7 +42,7 @@ DEFAULT_WEIGHTS = {
 # "everyone teaches" colour is colour N+1. Override with day.json style.palette.
 PALETTE = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#56B4E9", "#CC79A7", "#F0E442", "#000000"]
 
-DEFAULT_STYLE = {"saturation": 0.6, "mono": False, "palette": PALETTE}
+DEFAULT_STYLE = {"saturation": 0.6, "hue": 0, "palette": PALETTE}
 
 
 def truthy(text):
@@ -134,7 +134,7 @@ class Config:
     day_end: int
     breaks: list
     instructors: dict  # the standing roster: key -> {"name"}, in day.json order
-    style: dict  # {"saturation": 0..1, "mono": bool}
+    style: dict  # {"saturation": 0..1, "hue": degrees, "palette": [colours]}
     flex: dict
     weights: dict
     topics: dict  # id -> Topic

@@ -34,15 +34,15 @@ def block_fill(cfg, keys):
     One instructor: their color. Every instructor who teaches in this class
     (cfg.teaching, not the whole roster): the team color.
     Any other group: diagonal stripes of the members' colors.
-    The class picks the black-and-white pattern (body.mono)."""
+    The class marks partial teams (white label behind the text on stripes)."""
     keys = list(keys)
     order = list(cfg.teaching) or list(cfg.instructors)
     if len(keys) == 1:
         c = cfg.color_of(keys[0])
-        return _e(c), _text_color(c), f"pat{order.index(keys[0]) % 6 if keys[0] in order else 0}"
+        return _e(c), _text_color(c), "solo"
     if len(keys) > 1 and set(keys) == set(order):
         c = cfg.team_color
-        return _e(c), _text_color(c), "patteam"
+        return _e(c), _text_color(c), "team"
     cols = [cfg.color_of(k) for k in keys]
     stops, w = [], 14
     for i, c in enumerate(cols):
@@ -129,8 +129,7 @@ h1{font-size:22px;margin:0 0 4px} h3{font-size:15px;margin:18px 0 6px}
 .sub{color:#666;margin:0 0 14px}
 .controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:0 0 12px}
 .toggle{display:inline-flex;border:1px solid #888;border-radius:6px;overflow:hidden}
-.sat{font-size:13px;color:#444} .sat input{vertical-align:middle}
-body.mono .sat{opacity:.35}
+.sat{font-size:13px;color:#444} .sat input{vertical-align:middle} .sat output{display:inline-block;width:3.2em;font-variant-numeric:tabular-nums}
 .toggle button{font:inherit;border:0;padding:6px 14px;background:#f4f4f4;cursor:pointer;border-right:1px solid #ccc}
 .toggle button:last-child{border-right:0}
 .toggle button.on{background:#333;color:#fff}
@@ -165,31 +164,20 @@ tr.tot td{font-weight:600}
 .topics td.n{text-align:right;font-variant-numeric:tabular-nums}
 footer{margin-top:24px;color:#888;font-size:12px}
 .legend i.brkswatch{background:#ececec;border:1px solid #bbb}
-.blk,.legend i{filter:saturate(var(--sat,1))}
-body.mono .blk,body.mono .legend i{filter:grayscale(1) contrast(1.05)}
+.blk,.legend i{filter:saturate(var(--sat,1)) hue-rotate(var(--hue,0deg))}
 .legend i{position:relative}
 .blk.patgroup .bname,.blk.patgroup .bmeta{display:inline-block;background:rgba(255,255,255,.88);color:#000;padding:0 3px;border-radius:2px}
-body.mono .blk::after,body.mono .legend i::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.55}
-body.mono .pat1::after{background:repeating-linear-gradient(45deg,#000 0 2px,transparent 2px 9px)}
-body.mono .pat2::after{background:radial-gradient(#000 1.3px,transparent 1.6px) 0 0/8px 8px}
-body.mono .pat3::after{background:repeating-linear-gradient(0deg,#000 0 2px,transparent 2px 8px)}
-body.mono .pat4::after{background:repeating-linear-gradient(-45deg,#000 0 2px,transparent 2px 9px)}
-body.mono .pat5::after{background:repeating-linear-gradient(90deg,#000 0 2px,transparent 2px 8px)}
-body.mono .patteam::after{background:repeating-linear-gradient(45deg,#000 0 1.5px,transparent 1.5px 8px),repeating-linear-gradient(-45deg,#000 0 1.5px,transparent 1.5px 8px)}
-body.mono .blk .bname,body.mono .blk .bmeta{position:relative;z-index:1;display:inline-block;background:rgba(255,255,255,.85);color:#000;padding:0 3px;border-radius:2px}
-body.mono .blk{color:#000!important}
 @media print{.controls{display:none} body{margin:10mm}}
 """
 
 JS = """
-document.querySelectorAll('#palette button').forEach(function(b){
- b.addEventListener('click',function(){
-  document.querySelectorAll('#palette button').forEach(function(x){x.classList.toggle('on',x===b)});
-  document.body.classList.toggle('mono',b.dataset.pal==='mono');
- });
-});
 document.getElementById('sat').addEventListener('input',function(e){
  document.body.style.setProperty('--sat',(e.target.value/100).toString());
+ document.getElementById('satv').textContent=(e.target.value/100).toFixed(2);
+});
+document.getElementById('hue').addEventListener('input',function(e){
+ document.body.style.setProperty('--hue',e.target.value+'deg');
+ document.getElementById('huev').textContent=e.target.value+'\u00b0';
 });
 document.querySelectorAll('#modes button').forEach(function(b){
  b.addEventListener('click',function(){
@@ -206,11 +194,10 @@ def render(cfg, schedules, source=""):
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     total = sum(t.minutes for t in cfg.seq_topics)
     default = next((s for s in schedules if s.mode == "flexible"), schedules[0])
-    body_cls = "mono" if cfg.style.get("mono") else ""
     parts = [f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
              f'<meta name="viewport" content="width=device-width,initial-scale=1">'
              f'<title>{_e(cfg.title)}</title><style>{CSS}</style></head>'
-             f'<body class="{body_cls}" style="--sat:{float(cfg.style.get("saturation", 0.6)):g}">']
+             f'<body style="--sat:{float(cfg.style.get("saturation", 0.6)):g};--hue:{int(cfg.style.get("hue", 0))}deg">']
     parts.append(f'<h1>{_e(cfg.title)}</h1>')
     parts.append(f'<p class="sub">{len(cfg.sequence)} topics, {_hours(total)} h of content; '
                  f'{cfg.days} days, {fmt_hhmm(cfg.day_start)}&ndash;{fmt_hhmm(cfg.day_end)}; '
@@ -221,12 +208,14 @@ def render(cfg, schedules, source=""):
         flag = " &#9888;" if s.overflow or any(p[0] == "error" for p in s.problems) else ""
         parts.append(f'<button class="{on.strip()}" data-mode="{s.mode}">{_e(s.title)}{flag}</button>')
     parts.append('</div>')
-    mono = bool(cfg.style.get("mono"))
     sat = int(round(100 * float(cfg.style.get("saturation", 0.6))))
-    parts.append('<div class="toggle" id="palette">'
-                 f'<button data-pal="color" class="{"" if mono else "on"}">Color</button>'
-                 f'<button data-pal="mono" class="{"on" if mono else ""}">Black &amp; white</button></div>')
-    parts.append(f'<label class="sat">Saturation <input type="range" id="sat" min="0" max="100" value="{sat}"></label></div>')
+    hue = int(cfg.style.get("hue", 0))
+    # Saturation 0 gives black and white. Hue is a development aid: away from 0 the
+    # palette is no longer the colour-blind-safe one.
+    parts.append(f'<label class="sat">Saturation <input type="range" id="sat" min="0" max="100" value="{sat}">'
+                 f'<output id="satv">{sat / 100:.2f}</output></label>')
+    parts.append(f'<label class="sat">Hue <input type="range" id="hue" min="-180" max="180" value="{hue}">'
+                 f'<output id="huev">{hue}&deg;</output></label></div>')
     parts.append('<div class="legend">')
     teaching = cfg.teaching  # only instructors who teach in this sequence, not the whole roster
     for k in teaching:

@@ -40,7 +40,7 @@
   },
   "style": {
     "saturation": 0.6,
-    "mono": false,
+    "hue": 0,
     "palette": [
       "#0072B2",
       "#E69F00",

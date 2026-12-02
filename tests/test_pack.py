@@ -113,8 +113,7 @@ class TestInstructors(unittest.TestCase):
         from syllabus import render
         html = render.render(cfg, pack.all_schedules(cfg))
         self.assertIn("repeating-linear-gradient(135deg,#0072B2", html)  # A+C striped
-        self.assertIn("patteam", html)  # all three -> team colour
-        self.assertIn("pat2", html)  # C alone -> third pattern
+        self.assertIn('class="blk  team"', html.replace("small", "").replace("tiny", ""))  # all three -> team colour
 
 
     def test_first_n_palette_colours(self):

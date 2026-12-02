@@ -40,7 +40,8 @@ class TestRender(unittest.TestCase):
         self.assertNotIn("Badness", text)  # badness and sequence live in the curses Results screen
         self.assertNotIn("cumulative", text)
         self.assertIn('id="sat"', text)
-        self.assertIn('data-pal="mono"', text)
+        self.assertIn('id="hue"', text)
+        self.assertNotIn("mono", text)  # black and white = saturation 0
 
     def test_escaping(self):
         d = make_config(topics=[("X", "<b>bold</b> & co", "1", "A")])
