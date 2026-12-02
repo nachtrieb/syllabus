@@ -322,26 +322,61 @@ def wrap_heading(text, width):
     return lines
 
 
-def column_layout(headings, natural, first_toggle, avail):
+def column_layout(headings, natural, kinds, avail):
     """Column widths (incl. 1-space gap) and wrapped heading lines.
 
-    Data columns keep their natural width (<= 32). Toggle columns are as wide as
-    their heading up to 14, and shrink to 4 when the screen is narrow; headings
-    that do not fit wrap onto more lines."""
+    kinds[i] is "text", "num" or "mark". Text and number columns keep their natural
+    width (<= 32). Mark columns (instructor toggles) are as wide as their heading up
+    to 14, and shrink to 4 when the screen is narrow; headings that do not fit wrap."""
     widths = []
     for i, h in enumerate(headings):
-        if i < first_toggle:
-            widths.append(min(max(natural[i], 6), 32))
-        else:
+        if kinds[i] == "mark":
             widths.append(max(4, min(len(h) + 2, 14)))
+        else:
+            widths.append(min(max(natural[i], 6), 32))
+    marks = [i for i, k in enumerate(kinds) if k == "mark"]
     over = sum(widths) - avail
-    while over > 0 and any(widths[i] > 4 for i in range(first_toggle, len(widths))):
-        for i in range(first_toggle, len(widths)):
+    while over > 0 and any(widths[i] > 4 for i in marks):
+        for i in marks:
             if over > 0 and widths[i] > 4:
                 widths[i] -= 1
                 over -= 1
     lines = [wrap_heading(h, widths[i] - 1) for i, h in enumerate(headings)]
     return widths, lines
+
+
+def computed_columns(config_dir, fname, rows):
+    """Read-only columns shown after the editable ones: (headings, kinds, values per row).
+
+    sequence.csv: topic, hours, one mark column per roster instructor, cumulative hours.
+    timetable.csv: topic name."""
+    if fname not in ("sequence.csv", "timetable.csv"):
+        return [], [], [[] for _ in rows]
+    try:
+        tcols, trows = read_table(os.path.join(config_dir, "topics.csv"), TABLES["topics.csv"])
+        topics = {r.values[0]: dict(zip(tcols, r.values)) for r in trows}
+    except Exception:
+        topics = {}
+    if fname == "timetable.csv":
+        return ["topic"], ["text"], [[topics.get(r.values[-1], {}).get("name", "")] for r in rows]
+    keys = instructor_keys(config_dir)
+    names = instructor_names(config_dir)
+    heads = ["topic", "hours"] + [names.get(k, k) for k in keys] + ["cum h"]
+    kinds = ["text", "num"] + ["mark"] * len(keys) + ["num"]
+    out, acc = [], 0.0
+    for r in rows:
+        t = topics.get(r.values[0])
+        if t is None:
+            out.append(["?? unknown topic", ""] + [""] * len(keys) + [""])
+            continue
+        try:
+            hrs = float(t.get("hours", 0))
+        except ValueError:
+            hrs = 0.0
+        acc += hrs
+        who = cfgmod.parse_instructors(t.get("instructors", t.get("instructor", "")), keys)
+        out.append([t.get("name", ""), f"{hrs:g}"] + [TOGGLE_ON if k in who else "" for k in keys] + [f"{acc:g}"])
+    return heads, kinds, out
 
 
 def topics_to_view(cols, rows, keys):
@@ -388,6 +423,9 @@ def table_info(config_dir, fname, rows, cols):
         topics = {}
     out, acc = [], 0.0
     for r in rows:
+        if fname in ("sequence.csv", "timetable.csv"):
+            out.append("")
+            continue
         if fname == "sequence.csv":
             t = topics.get(r.values[0])
             if t is None:
@@ -449,16 +487,32 @@ def table_screen(stdscr, config_dir, fname):
         stdscr.erase()
         h, w = stdscr.getmaxyx()
         draw_title(stdscr, "Syllabus: " + fname.split(".")[0], fname)
+        c_heads, c_kinds, c_vals = computed_columns(config_dir, fname, rows)
+        all_heads = headings + c_heads
+        kinds = ["mark" if i >= first_toggle else "text" for i in range(len(cols))] + c_kinds
         natural = [max([len(c)] + [len(r.values[i]) for r in rows]) + 2 for i, c in enumerate(cols)]
-        widths, head_lines = column_layout(headings, natural, first_toggle, w - 6)
+        natural += [max([len(c)] + [len(v[j]) for v in c_vals]) + 2 for j, c in enumerate(c_heads)]
+        widths, head_lines = column_layout(all_heads, natural, kinds, w - 6)
         nhead = max(len(hl) for hl in head_lines)
-        count = topics_total_line(rows, config_dir) if fname == "topics.csv" else f"{len(rows)} rows"
+        if fname == "topics.csv":
+            count = topics_total_line(rows, config_dir)
+        elif fname == "sequence.csv":
+            cap = capacity_minutes(config_dir)
+            total = c_vals[-1][-1] if c_vals and c_vals[-1] and c_vals[-1][-1] else "0"
+            count = f"{len(rows)} topics in sequence, {total} h" + (f"; room for {cap / 60:g} h at nominal breaks" if cap else "")
+        else:
+            count = f"{len(rows)} rows"
         safe_addstr(stdscr, 1, 0, " " + count, cp(C_PRIOR))
         x = 5
-        for i in range(len(cols)):
+        for i in range(len(all_heads)):
             hl = head_lines[i]
             for j, line in enumerate(hl):  # bottom-align so short headings sit on the rule
-                safe_addstr(stdscr, 2 + nhead - len(hl) + j, x, line, cp(C_PRIOR) | curses.A_BOLD)
+                if kinds[i] == "num":
+                    line = line.rjust(widths[i] - 1)
+                safe_addstr(stdscr, 2 + nhead - len(hl) + j, x, line,
+                            cp(C_PRIOR) | (curses.A_BOLD if i < len(cols) else 0))
+            if i == len(cols) - 1 and c_heads:
+                x += 1  # small gap between editable and read-only columns
             x += widths[i]
         info_x = x + 1
         safe_addstr(stdscr, 2 + nhead, 0, "─" * w, cp(C_PRIOR))
@@ -490,6 +544,18 @@ def table_screen(stdscr, config_dir, fname):
                     attr = cp(C_FIELD)
                 safe_addstr(stdscr, y, x, v.ljust(widths[i] - 1), attr)
                 x += widths[i]
+            if c_heads:
+                x += 1
+                for j, v in enumerate(c_vals[ri]):
+                    i = len(cols) + j
+                    wd = widths[i] - 1
+                    if kinds[i] == "mark":
+                        v = ("■" if v == TOGGLE_ON else "·").center(wd)
+                    elif kinds[i] == "num":
+                        v = v.rjust(wd)
+                    attr = cp(C_PRIOR) if v.startswith("??") else cp(C_CAT)
+                    safe_addstr(stdscr, y, x, v[:wd].ljust(wd), attr)
+                    x += widths[i]
             if ri < len(info) and info[ri]:
                 warn = info[ri].startswith("??")
                 safe_addstr(stdscr, y, info_x, info[ri], cp(C_PRIOR) if warn else cp(C_CAT))

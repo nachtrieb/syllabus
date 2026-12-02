@@ -53,9 +53,10 @@ class TestTuiHelpers(unittest.TestCase):
         self.assertEqual(tui.wrap_heading("Bartholomew", 4), ["Bart", "holo", "mew"])
         self.assertEqual(tui.wrap_heading("JS", 8), ["JS"])
         heads = ["id", "name", "hours", "Jane Smith", "Henry Roberts", "RN"]
-        widths, lines = tui.column_layout(heads, [6, 16, 7, 0, 0, 0], 3, 200)
+        kinds = ["text", "text", "text", "mark", "mark", "mark"]
+        widths, lines = tui.column_layout(heads, [6, 16, 7, 0, 0, 0], kinds, 200)
         self.assertEqual(lines[3], ["Jane Smith"])  # room: one line
-        widths, lines = tui.column_layout(heads, [6, 16, 7, 0, 0, 0], 3, 45)
+        widths, lines = tui.column_layout(heads, [6, 16, 7, 0, 0, 0], kinds, 45)
         self.assertLessEqual(sum(widths), 45)
         self.assertGreater(len(lines[4]), 1)  # narrow: wraps
         self.assertTrue(all(len(x) <= widths[i] - 1 for i, hl in enumerate(lines) for x in hl))
@@ -66,6 +67,16 @@ class TestTuiHelpers(unittest.TestCase):
         self.assertEqual(data, {"day_labels": ["Wed Jan 6", "Thu Jan 7", "Day 3"]})
         self.assertEqual(tui.add_day(data, after=0), 1)
         self.assertEqual(data["day_labels"][1], "Day 4")
+
+    def test_sequence_columns(self):
+        d = make_config()
+        _, rows = tui.read_table(os.path.join(d, "sequence.csv"), tui.TABLES["sequence.csv"])
+        heads, kinds, vals = tui.computed_columns(d, "sequence.csv", rows)
+        self.assertEqual(heads, ["topic", "hours", "Instructor A", "Instructor B", "cum h"])
+        self.assertEqual(kinds, ["text", "num", "mark", "mark", "num"])
+        self.assertEqual(vals[0], ["Introduction", "1", "x", "x", "1"])
+        self.assertEqual(vals[1], ["Foundations", "3", "x", "", "4"])
+        self.assertEqual(vals[-1][-1], "11.5")
 
     def test_wrap_status(self):
         text = "a move | Enter next line | e edit | n new | x delete | Ctrl-T save | Ctrl-X quit"
