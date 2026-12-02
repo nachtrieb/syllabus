@@ -41,6 +41,9 @@ class TestRender(unittest.TestCase):
         self.assertNotIn("cumulative", text)
         self.assertIn('id="sat"', text)
         self.assertIn('id="hue"', text)
+        self.assertIn('id="pal"', text)
+        self.assertIn("var PALETTES=", text)
+        self.assertIn("--c0:#0072B2", text)  # fixture palette = Okabe-Ito
         self.assertNotIn("mono", text)  # black and white = saturation 0
 
     def test_escaping(self):

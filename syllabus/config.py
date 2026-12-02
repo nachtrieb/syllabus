@@ -153,16 +153,22 @@ class Config:
         pal = [c for c in self.style.get("palette") or PALETTE if isinstance(c, str)]
         return pal or PALETTE
 
-    def color_of(self, key):
-        """Colour of an instructor: the i-th palette colour for the i-th teaching instructor."""
+    def slot_of(self, key):
+        """Palette slot of an instructor: i for the i-th teaching instructor (roster order)."""
         order = self.teaching or list(self.instructors)
-        i = order.index(key) if key in order else len(order)
-        return self.palette[i % len(self.palette)]
+        return order.index(key) if key in order else len(order)
+
+    @property
+    def team_slot(self):
+        """Slot for topics taught by everyone teaching: the next one after the instructors."""
+        return len(self.teaching)
+
+    def color_of(self, key):
+        return self.palette[self.slot_of(key) % len(self.palette)]
 
     @property
     def team_color(self):
-        """Colour for topics taught by everyone teaching: the next palette colour."""
-        return self.palette[len(self.teaching) % len(self.palette)]
+        return self.palette[self.team_slot % len(self.palette)]
 
     @property
     def seq_topics(self):

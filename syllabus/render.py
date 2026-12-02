@@ -1,5 +1,6 @@
 """Render schedules to one self-contained HTML file (no external assets)."""
 import html
+import json
 from datetime import datetime, timezone
 
 from .config import fmt_hhmm
@@ -27,29 +28,51 @@ def who_label(cfg, keys):
     return " + ".join(cfg.instructors.get(k, {}).get("name", k) for k in keys)
 
 
-def block_fill(cfg, keys):
-    """CSS background, text color and class for a block taught by `keys`.
+# Preset palettes for the page's palette picker (a development aid). Hex values are
+# the published sets, transcribed from memory, not checked against the sources:
+# Okabe & Ito (2008) "Color Universal Design"; Tableau 10 (Tableau Software);
+# ColorBrewer Set2, Dark2, Pastel1 (Brewer, colorbrewer2.org); Paul Tol "bright"
+# (personal.sron.nl/~pault). Colour is never the only cue: each block also names
+# its topic, instructors and times.
+PRESETS = {
+    "Okabe-Ito": ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#56B4E9", "#CC79A7", "#F0E442", "#000000"],
+    "Tableau 10": ["#4E79A7", "#F28E2B", "#E15759", "#76B7B2", "#59A14F", "#EDC948", "#B07AA1", "#FF9DA7", "#9C755F", "#BAB0AC"],
+    "Set2": ["#66C2A5", "#FC8D62", "#8DA0CB", "#E78AC3", "#A6D854", "#FFD92F", "#E5C494", "#B3B3B3"],
+    "Dark2": ["#1B9E77", "#D95F02", "#7570B3", "#E7298A", "#66A61E", "#E6AB02", "#A6761D", "#666666"],
+    "Pastel1": ["#FBB4AE", "#B3CDE3", "#CCEBC5", "#DECBE4", "#FED9A6", "#FFFFCC", "#E5D8BD", "#FDDAEC"],
+    "Tol bright": ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377", "#BBBBBB"],
+}
+NSLOTS = 12  # CSS variables --c0..--c11 (palettes repeat when shorter)
 
-    Colours come from the palette in teaching order (see Config.color_of).
-    One instructor: their color. Every instructor who teaches in this class
-    (cfg.teaching, not the whole roster): the team color.
-    Any other group: diagonal stripes of the members' colors.
-    The class marks partial teams (white label behind the text on stripes)."""
+
+def palette_vars(pal):
+    """CSS custom properties --cN (fill) and --fN (text) for slots 0..NSLOTS-1."""
+    out = []
+    for i in range(NSLOTS):
+        c = pal[i % len(pal)]
+        out.append(f"--c{i}:{c};--f{i}:{_text_color(c)}")
+    return ";".join(out)
+
+
+def block_fill(cfg, keys):
+    """CSS background, text colour and class for a block taught by `keys`.
+
+    Colours are palette slots (CSS variables, so the page's palette picker can
+    change them): the i-th teaching instructor uses slot i, a topic taught by
+    everyone teaching uses the next slot, any other group gets diagonal stripes
+    of its members' slots with a white label behind the text."""
     keys = list(keys)
     order = list(cfg.teaching) or list(cfg.instructors)
     if len(keys) == 1:
-        c = cfg.color_of(keys[0])
-        return _e(c), _text_color(c), "solo"
+        i = cfg.slot_of(keys[0]) % NSLOTS
+        return f"var(--c{i})", f"var(--f{i})", "solo"
     if len(keys) > 1 and set(keys) == set(order):
-        c = cfg.team_color
-        return _e(c), _text_color(c), "team"
-    cols = [cfg.color_of(k) for k in keys]
+        i = cfg.team_slot % NSLOTS
+        return f"var(--c{i})", f"var(--f{i})", "team"
     stops, w = [], 14
-    for i, c in enumerate(cols):
-        stops.append(f"{_e(c)} {i * w}px {(i + 1) * w}px")
-    fill = f"repeating-linear-gradient(135deg,{','.join(stops)})"
-    dark = sum(_text_color(c) == "#fff" for c in cols) > len(cols) / 2
-    return fill, "#fff" if dark else "#111", "patgroup"
+    for n, k in enumerate(keys):
+        stops.append(f"var(--c{cfg.slot_of(k) % NSLOTS}) {n * w}px {(n + 1) * w}px")
+    return f"repeating-linear-gradient(135deg,{','.join(stops)})", "#111", "patgroup"
 
 
 def _e(s):
@@ -129,7 +152,8 @@ h1{font-size:22px;margin:0 0 4px} h3{font-size:15px;margin:18px 0 6px}
 .sub{color:#666;margin:0 0 14px}
 .controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:0 0 12px}
 .toggle{display:inline-flex;border:1px solid #888;border-radius:6px;overflow:hidden}
-.sat{font-size:13px;color:#444} .sat input{vertical-align:middle} .sat output{display:inline-block;width:3.2em;font-variant-numeric:tabular-nums}
+.sat{font-size:13px;color:#444} #palhex{font-size:11px;color:#666}
+.sat input{vertical-align:middle} .sat output{display:inline-block;width:3.2em;font-variant-numeric:tabular-nums}
 .toggle button{font:inherit;border:0;padding:6px 14px;background:#f4f4f4;cursor:pointer;border-right:1px solid #ccc}
 .toggle button:last-child{border-right:0}
 .toggle button.on{background:#333;color:#fff}
@@ -175,6 +199,12 @@ document.getElementById('sat').addEventListener('input',function(e){
  document.body.style.setProperty('--sat',(e.target.value/100).toString());
  document.getElementById('satv').textContent=(e.target.value/100).toFixed(2);
 });
+function lum(h){h=h.replace('#','');var c=[0,2,4].map(function(i){var v=parseInt(h.substr(i,2),16)/255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)});return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2];}
+document.getElementById('pal').addEventListener('change',function(e){
+ var p=PALETTES[e.target.value];
+ for(var i=0;i<NSLOTS;i++){var c=p[i%p.length];document.body.style.setProperty('--c'+i,c);document.body.style.setProperty('--f'+i,lum(c)>0.35?'#111':'#fff');}
+ document.getElementById('palhex').textContent=JSON.stringify(p.slice(0,NUSED));
+});
 document.getElementById('hue').addEventListener('input',function(e){
  document.body.style.setProperty('--hue',e.target.value+'deg');
  document.getElementById('huev').textContent=e.target.value+'\u00b0';
@@ -197,7 +227,7 @@ def render(cfg, schedules, source=""):
     parts = [f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
              f'<meta name="viewport" content="width=device-width,initial-scale=1">'
              f'<title>{_e(cfg.title)}</title><style>{CSS}</style></head>'
-             f'<body style="--sat:{float(cfg.style.get("saturation", 0.6)):g};--hue:{int(cfg.style.get("hue", 0))}deg">']
+             f'<body style="--sat:{float(cfg.style.get("saturation", 0.6)):g};--hue:{int(cfg.style.get("hue", 0))}deg;{palette_vars(cfg.palette)}">']
     parts.append(f'<h1>{_e(cfg.title)}</h1>')
     parts.append(f'<p class="sub">{len(cfg.sequence)} topics, {_hours(total)} h of content; '
                  f'{cfg.days} days, {fmt_hhmm(cfg.day_start)}&ndash;{fmt_hhmm(cfg.day_end)}; '
@@ -215,7 +245,13 @@ def render(cfg, schedules, source=""):
     parts.append(f'<label class="sat">Saturation <input type="range" id="sat" min="0" max="100" value="{sat}">'
                  f'<output id="satv">{sat / 100:.2f}</output></label>')
     parts.append(f'<label class="sat">Hue <input type="range" id="hue" min="-180" max="180" value="{hue}">'
-                 f'<output id="huev">{hue}&deg;</output></label></div>')
+                 f'<output id="huev">{hue}&deg;</output></label>')
+    opts = '<option value="day.json">day.json</option>' + "".join(
+        f'<option value="{_e(n)}">{_e(n)}</option>' for n in PRESETS)
+    parts.append(f'<label class="sat">Palette <select id="pal">{opts}</select></label>'
+                 f'<code id="palhex" title="paste into day.json style.palette">{_e(json.dumps(cfg.palette[:max(len(cfg.teaching) + 1, 2)]))}</code></div>')
+    palettes = dict(PRESETS, **{"day.json": cfg.palette})
+    parts.append(f'<script>var PALETTES={json.dumps(palettes)},NUSED={max(len(cfg.teaching) + 1, 2)},NSLOTS={NSLOTS};</script>')
     parts.append('<div class="legend">')
     teaching = cfg.teaching  # only instructors who teach in this sequence, not the whole roster
     for k in teaching:

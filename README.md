@@ -39,8 +39,10 @@ Durations, times and shift limits must be multiples of `resolution_min`.
 instructors who teach at least one topic in the sequence. Blocks are colored by
 who teaches: one instructor -> their palette color; everyone teaching this
 class -> the next palette color (labelled Both or All); any other group -> stripes of the members' colors.
-Controls at the top: mode, and saturation and hue sliders (saturation 0 is
-black and white; hue is a development aid). Badness, checks and the sequence are in the editor's
+Controls at the top: mode, saturation and hue sliders (saturation 0 is black
+and white), and a palette picker (day.json's palette or a preset). The picker
+shows the hex values in use, ready to paste into `style.palette`. Colour is
+never the only cue: each block also names its topic, instructors and times. Badness, checks and the sequence are in the editor's
 Results screen and in `python3 -m syllabus check`, not on the page.
 
 ## Modes (toggle at the top of the page)
