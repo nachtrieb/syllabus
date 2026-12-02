@@ -1,0 +1,52 @@
+# project_state.md
+
+## Project Frame (v1, 2026-12-02 UTC)
+
+Project code: syllabus
+The itch: A two-day class needs a syllabus; R. wants to see how a given topic
+sequence packs into the days, with toggles for packing variants.
+Goal: A small tool. JSON/CSV config -> curses editor -> one self-contained
+.html showing two day-columns, time running down, colored topic blocks.
+
+| Stage | Description                 | Reaches at least |
+| ----- | --------------------------- | ---------------: |
+| 1     | private learning            | 100%             |
+| 2     | private tool                |  90%             |
+| 3     | `.tex` note for me          |   5%             |
+| 4     | teaching material           |  40% (side branch: the HTML itself goes to students) |
+| 5     | note to share               |  <2%             |
+| 6     | journal article             |  <1%             |
+
+Aiming for: stage 2 (the tool). Stage 4 only if the HTML is handed out.
+
+Budget and gates: about 3 sessions; gate when the HTML renders a real
+sequence correctly. Drift alarm: packing rules growing into a general scheduler.
+
+Who checks: R. reads the HTML against hand arithmetic for one real sequence.
+Unit tests check the packer (totals, no overlaps, breaks respected, overflow).
+Agents: not useful here; small, interactive design work.
+Data and mode: shareable (topic names, durations, instructor names);
+git, private repo `nachtrieb/syllabus`; fetch before commit, never force-push.
+Rules and tooling: norms v3; /save for checkpoints; curses TUI per R.'s curses
+skill; safe-save with timestamped backups (N.5).
+
+## Decisions (kickoff, 2026-12-02 UTC)
+
+- Day: 08:00-16:00, four 90-min sessions, 15-min breaks after sessions 1 and 3,
+  lunch after session 2 (nominally 90 min, 11:15-12:45). All configurable.
+- The grid runs from the configured day start to day end.
+- Time resolution is a parameter (`resolution_min`, default 15). Everything is
+  integer minutes internally; durations, times and shift limits must be
+  multiples of the resolution.
+- Topics may pause across short breaks, lunch and overnight; each pause costs
+  "badness".
+- Color = instructor: one tone per instructor alone, a third tone for both.
+- Three modes, all shown in one HTML with a toggle:
+  1. strict timetable: R. gives exact times (timetable.csv); tool only checks and draws;
+  2. strict schedule: nominal breaks, topics filled back to back;
+  3. flexible schedule: breaks/lunch may shift, lunch may be trimmed/extended,
+     within limits; the layout with least badness wins (exhaustive search, DP by day).
+
+## Session log
+
+- 2026-12-02 UTC: kickoff; frame agreed; first build.

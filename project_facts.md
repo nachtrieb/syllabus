@@ -1,0 +1,13 @@
+# project_facts.md (syllabus)
+
+- Stage: Drafting (building the tool). Push-back level per norms N.1: drafting.
+- Repo: `nachtrieb/syllabus` (private). Default branch `main`.
+- Tests that guard the project: `python3 -m unittest discover -s tests`
+- Build the HTML: `python3 -m syllabus build` -> `out/schedule.html`
+- Edit config: `python3 -m syllabus edit`
+- Config lives in `config/`: `day.json`, `topics.csv`, `sequence.csv`, optional `timetable.csv`.
+- Backups from safe-save: `config/.backups/` (git-ignored). Output `out/` is git-ignored;
+  regenerate with the build command (N.4).
+- Curses key assignments: `ctrl_bindings.md`.
+- Commit trailer: `Co-Authored-By: Claude <noreply@anthropic.com>` plus the session line.
+- No external dependencies: Python 3 standard library only.
