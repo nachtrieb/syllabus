@@ -288,6 +288,60 @@ def instructor_keys(config_dir):
         return []
 
 
+def instructor_names(config_dir):
+    """key -> display name from the day.json roster."""
+    try:
+        with open(os.path.join(config_dir, "day.json"), encoding="utf-8") as f:
+            ins = json.load(f).get("instructors", {})
+        return {k: (v.get("name") or k) for k, v in ins.items() if k != "both"}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def wrap_heading(text, width):
+    """Word-wrap a column heading to width; split words longer than width."""
+    width = max(1, width)
+    lines, cur = [], ""
+    for word in text.split():
+        while len(word) > width:
+            if cur:
+                lines.append(cur)
+                cur = ""
+            lines.append(word[:width])
+            word = word[width:]
+        cand = word if not cur else cur + " " + word
+        if len(cand) > width:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = cand
+    if cur or not lines:
+        lines.append(cur)
+    return lines
+
+
+def column_layout(headings, natural, first_toggle, avail):
+    """Column widths (incl. 1-space gap) and wrapped heading lines.
+
+    Data columns keep their natural width (<= 32). Toggle columns are as wide as
+    their heading up to 14, and shrink to 4 when the screen is narrow; headings
+    that do not fit wrap onto more lines."""
+    widths = []
+    for i, h in enumerate(headings):
+        if i < first_toggle:
+            widths.append(min(max(natural[i], 6), 32))
+        else:
+            widths.append(max(4, min(len(h) + 2, 14)))
+    over = sum(widths) - avail
+    while over > 0 and any(widths[i] > 4 for i in range(first_toggle, len(widths))):
+        for i in range(first_toggle, len(widths)):
+            if over > 0 and widths[i] > 4:
+                widths[i] -= 1
+                over -= 1
+    lines = [wrap_heading(h, widths[i] - 1) for i, h in enumerate(headings)]
+    return widths, lines
+
+
 def topics_to_view(cols, rows, keys):
     """Storage (id,name,hours,instructors) -> view (id,name,hours,<one toggle column per instructor>)."""
     src = "instructors" if "instructors" in cols else ("instructor" if "instructor" in cols else None)
@@ -369,6 +423,7 @@ def topics_total_line(rows, config_dir):
 def table_screen(stdscr, config_dir, fname):
     clear_iexten()
     curses.curs_set(0)
+    stdscr.clear()  # full repaint: a new wrapper does not know what the last screen left
     init_colors()
     path = os.path.join(config_dir, fname)
     cols, rows = read_table(path, TABLES[fname])
@@ -376,6 +431,8 @@ def table_screen(stdscr, config_dir, fname):
     if fname == "topics.csv":
         keys = instructor_keys(config_dir)
         cols, rows = topics_to_view(cols, rows, keys)
+    names = instructor_names(config_dir)
+    headings = [names.get(c, c) if i >= len(cols) - len(keys) else c for i, c in enumerate(cols)]
     ntoggle = len(keys)
     first_toggle = len(cols) - ntoggle
     struct_dirty = False
@@ -390,17 +447,20 @@ def table_screen(stdscr, config_dir, fname):
         stdscr.erase()
         h, w = stdscr.getmaxyx()
         draw_title(stdscr, "Syllabus: " + fname.split(".")[0], fname)
-        widths = [max([len(c)] + [len(r.values[i]) for r in rows]) + 2 for i, c in enumerate(cols)]
-        widths = [min(max(wd, 6), 32) if i < first_toggle else max(len(cols[i]) + 2, 4) for i, wd in enumerate(widths)]
+        natural = [max([len(c)] + [len(r.values[i]) for r in rows]) + 2 for i, c in enumerate(cols)]
+        widths, head_lines = column_layout(headings, natural, first_toggle, w - 6)
+        nhead = max(len(hl) for hl in head_lines)
         count = topics_total_line(rows, config_dir) if fname == "topics.csv" else f"{len(rows)} rows"
         safe_addstr(stdscr, 1, 0, " " + count, cp(C_PRIOR))
         x = 5
-        for i, c in enumerate(cols):
-            safe_addstr(stdscr, 2, x, c, cp(C_PRIOR) | curses.A_BOLD)
+        for i in range(len(cols)):
+            hl = head_lines[i]
+            for j, line in enumerate(hl):  # bottom-align so short headings sit on the rule
+                safe_addstr(stdscr, 2 + nhead - len(hl) + j, x, line, cp(C_PRIOR) | curses.A_BOLD)
             x += widths[i]
         info_x = x + 1
-        safe_addstr(stdscr, 3, 0, "─" * w, cp(C_PRIOR))
-        y0 = 4
+        safe_addstr(stdscr, 2 + nhead, 0, "─" * w, cp(C_PRIOR))
+        y0 = 3 + nhead
         body_h = max(1, h - y0 - status_height(stdscr, status))
         if rows:
             cy = max(0, min(cy, len(rows) - 1))
@@ -419,7 +479,7 @@ def table_screen(stdscr, config_dir, fname):
             for i in range(len(cols)):
                 v = r.values[i][: widths[i] - 1]
                 if i >= first_toggle:
-                    v = (" ■" if v == TOGGLE_ON else " ·")
+                    v = ("■" if r.values[i] == TOGGLE_ON else "·").center(widths[i] - 1)
                 if ri == cy and i == cx:
                     attr = cp(C_FOCUS)
                 elif r.dirty(i):
@@ -567,6 +627,7 @@ def topics_using(config_dir, key):
 def form_screen(stdscr, config_dir):
     clear_iexten()
     curses.curs_set(0)
+    stdscr.clear()  # full repaint: a new wrapper does not know what the last screen left
     init_colors()
     path = os.path.join(config_dir, "day.json")
     with open(path, encoding="utf-8") as f:
@@ -669,6 +730,7 @@ def results_lines(config_dir):
 def results_screen(stdscr, config_dir):
     clear_iexten()
     curses.curs_set(0)
+    stdscr.clear()  # full repaint: a new wrapper does not know what the last screen left
     init_colors()
     lines = results_lines(config_dir)
     top = 0
@@ -742,6 +804,7 @@ def do_build(config_dir, out_path, view=False):
 def picker(stdscr, config_dir, out_path, state):
     clear_iexten()
     curses.curs_set(0)
+    stdscr.clear()  # full repaint: a new wrapper does not know what the last screen left
     init_colors()
     cy = state.get("cy", 0)
     status = "↑↓ move | Enter select | Ctrl-V build & view | Ctrl-X quit"

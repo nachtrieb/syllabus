@@ -49,6 +49,18 @@ class TestTuiHelpers(unittest.TestCase):
         with self.assertRaises(ValueError):
             tui.add_instructor(data, "A")
 
+    def test_heading_wrap_and_layout(self):
+        self.assertEqual(tui.wrap_heading("Jane Smith", 5), ["Jane", "Smith"])
+        self.assertEqual(tui.wrap_heading("Bartholomew", 4), ["Bart", "holo", "mew"])
+        self.assertEqual(tui.wrap_heading("JS", 8), ["JS"])
+        heads = ["id", "name", "hours", "Jane Smith", "Henry Roberts", "RN"]
+        widths, lines = tui.column_layout(heads, [6, 16, 7, 0, 0, 0], 3, 200)
+        self.assertEqual(lines[3], ["Jane Smith"])  # room: one line
+        widths, lines = tui.column_layout(heads, [6, 16, 7, 0, 0, 0], 3, 45)
+        self.assertLessEqual(sum(widths), 45)
+        self.assertGreater(len(lines[4]), 1)  # narrow: wraps
+        self.assertTrue(all(len(x) <= widths[i] - 1 for i, hl in enumerate(lines) for x in hl))
+
     def test_wrap_status(self):
         text = "a move | Enter next line | e edit | n new | x delete | Ctrl-T save | Ctrl-X quit"
         lines = tui.wrap_status(text, 30)
