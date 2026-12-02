@@ -210,10 +210,12 @@ def load(config_dir):
     day_start, day_end = t("day_start"), t("day_end")
     if day_end <= day_start:
         errors.append("day.json: day_end must be after day_start")
-    ndays = day.get("days", 2)
-    labels = day.get("day_labels") or [f"Day {i + 1}" for i in range(ndays)]
-    if len(labels) < ndays:
-        labels = list(labels) + [f"Day {i + 1}" for i in range(len(labels), ndays)]
+    # The number of days is len(day_labels). An older 'days' entry is honoured only
+    # when there are no labels.
+    labels = list(day.get("day_labels") or [f"Day {i + 1}" for i in range(day.get("days", 2))])
+    ndays = len(labels)
+    if ndays < 1:
+        errors.append("day.json: day_labels must name at least one day")
 
     breaks = []
     for i, b in enumerate(day.get("breaks", [])):

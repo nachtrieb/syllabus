@@ -20,6 +20,8 @@ Table screen (topics.csv, sequence.csv, timetable.csv)
 Form screen (day.json: every scalar setting, one per line)
   Up/Down   move                     Enter   next line
   e         edit the value
+  +         add a day (after the day label under the cursor, else at the end)
+  -         remove the day under the cursor (asks y/n)
   n         add an instructor to the roster
   x         remove the instructor under the cursor (asks y/n)
   Ctrl-T    save and stay            b       back to picker
@@ -610,21 +612,23 @@ def add_instructor(data, key=None):
     return key
 
 
-def sync_day_labels(data):
-    """Make day_labels as long as `days`: add 'Day N' labels, drop surplus default ones.
-    A surplus label you typed is kept (unused) so that lowering `days` loses nothing."""
+def add_day(data, after=None):
+    """Insert a day label after index `after` (default: at the end). Returns its index."""
+    labels = data.setdefault("day_labels", [])
+    i = len(labels) if after is None else after + 1
+    labels.insert(i, f"Day {len(labels) + 1}")
+    data.pop("days", None)  # the number of days is len(day_labels)
+    return i
+
+
+def timetable_note(config_dir, day_index):
+    """Warning text if timetable.csv uses this day (rows are numbered by day)."""
     try:
-        n = int(data.get("days", 2))
-    except (TypeError, ValueError):
-        return False
-    labels = list(data.get("day_labels") or [])
-    before = list(labels)
-    while len(labels) < n:
-        labels.append(f"Day {len(labels) + 1}")
-    while len(labels) > n and labels[-1] == f"Day {len(labels)}":
-        labels.pop()
-    data["day_labels"] = labels
-    return labels != before
+        _, rows = read_table(os.path.join(config_dir, "timetable.csv"), TABLES["timetable.csv"])
+    except OSError:
+        return ""
+    n = sum(1 for r in rows if r.values and r.values[0] == str(day_index + 1))
+    return f" timetable.csv has {n} row(s) on it; later days renumber." if n else ""
 
 
 def topics_using(config_dir, key):
@@ -648,9 +652,13 @@ def form_screen(stdscr, config_dir):
         data = json.load(f)
     saved = {p: show(v) for p, v in flatten(data)}
     cy, top, msg = 0, 0, ""
-    if sync_day_labels(data):  # e.g. days was raised in a text editor
-        msg = "Added day_labels to match days (unsaved)."
-    status = "↑↓ move | Enter next line | e edit | n add instructor | x remove instructor | Ctrl-T save | b back | Ctrl-X quit"
+    if "days" in data:  # older files: the day count is now len(day_labels)
+        n = data.pop("days")
+        labels = data.setdefault("day_labels", [])
+        while isinstance(n, int) and len(labels) < n:
+            labels.append(f"Day {len(labels) + 1}")
+        msg = "'days' is now the number of day_labels; removed it (unsaved)."
+    status = "↑↓ move | Enter next line | e edit | + add day | - remove day | n add instructor | x remove instructor | Ctrl-T save | b back | Ctrl-X quit"
 
     def dirty():
         return {p: show(v) for p, v in flatten(data)} != saved
@@ -662,7 +670,7 @@ def form_screen(stdscr, config_dir):
         stdscr.erase()
         h, w = stdscr.getmaxyx()
         draw_title(stdscr, "Syllabus: day settings", "day.json")
-        safe_addstr(stdscr, 1, 0, f" {len(fields)} settings, {len([k for k in data.get('instructors', {}) if k != 'both'])} instructors", cp(C_PRIOR))
+        safe_addstr(stdscr, 1, 0, f" {len(fields)} settings, {len(data.get('day_labels', []))} days, {len([k for k in data.get('instructors', {}) if k != 'both'])} instructors", cp(C_PRIOR))
         safe_addstr(stdscr, 2, 0, "─" * w, cp(C_PRIOR))
         body_h = max(1, h - 3 - status_height(stdscr, status))
         if cy < top:
@@ -699,9 +707,24 @@ def form_screen(stdscr, config_dir):
                     set_path(data, p, convert(new.strip(), v))
                 except ValueError as e:
                     msg = f"Not changed: {p}: {e}"
-                else:
-                    if p == "days" and sync_day_labels(data):
-                        msg = f"day_labels now has {len(data['day_labels'])} entries; edit the new ones with e."
+        elif k == ord("+"):
+            parts = _parts(fields[cy][0])
+            after = int(parts[1][1:-1]) if parts[0] == "day_labels" and len(parts) > 1 else None
+            i = add_day(data, after)
+            cy = [q for q, _ in flatten(data)].index(f"day_labels[{i}]")
+            msg = f"Added a day ({len(data['day_labels'])} days). Edit its label with e."
+        elif k == ord("-"):
+            parts = _parts(fields[cy][0])
+            if parts[0] == "day_labels" and len(parts) > 1:
+                i = int(parts[1][1:-1])
+                labels = data["day_labels"]
+                if len(labels) <= 1:
+                    msg = "Cannot remove the only day."
+                elif confirm(stdscr, f"Remove day {i + 1} ({labels[i]})?" + timetable_note(config_dir, i)):
+                    del labels[i]
+                    msg = f"Removed a day ({len(labels)} days)."
+            else:
+                msg = "- removes a day: put the cursor on one of the day_labels lines."
         elif k == ord("n"):
             try:
                 key = add_instructor(data)

@@ -1,7 +1,6 @@
 {
   "title": "Two-day class",
   "resolution_min": 15,
-  "days": 2,
   "day_labels": [
     "Day 1",
     "Day 2"

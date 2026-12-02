@@ -145,6 +145,13 @@ class TestInstructors(unittest.TestCase):
         self.assertIn(cfg.team_color, html)
 
 
+    def test_days_from_labels(self):
+        d = make_config(day_overrides={"days": 2, "day_labels": ["Mon", "Tue", "Wed"]})
+        cfg = config.load(d)
+        self.assertEqual(cfg.days, 3)
+        self.assertEqual(len(pack.pack(cfg, True).day_breaks), 3)
+
+
 class TestPack(unittest.TestCase):
     def test_sample_both_modes(self):
         cfg = config.load(make_config())

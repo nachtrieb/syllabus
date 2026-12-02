@@ -11,7 +11,7 @@ instructor). Python 3 standard library only.
 
 ## Config (`config/`)
 
-- `day.json`: title, `resolution_min`, days and labels, `day_start`/`day_end`,
+- `day.json`: title, `resolution_min`, `day_labels` (one per day; the number of days is how many labels there are), `day_start`/`day_end`,
   `breaks` (name, start, minutes, kind `short`|`lunch`), `instructors`
   (the standing roster: key -> name), `style` (`saturation` 0-1, `mono` true
   for black and white, `palette` list of colors), `flex` limits, badness
