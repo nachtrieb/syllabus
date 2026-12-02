@@ -62,6 +62,7 @@ class TestRender(unittest.TestCase):
         self.assertEqual(text.count("<section"), 1)  # one schedule: flexible
         self.assertIn('id="mode-flexible"', text)
         self.assertNotIn('class="summary"', text)
+        self.assertNotIn('class="sub"', text)  # no "8 topics, ... grid step" line
         self.assertIn("--c0:", text)  # colours still applied from day.json
 
     def test_escaping(self):

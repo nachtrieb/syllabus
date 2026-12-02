@@ -259,9 +259,10 @@ def render(cfg, schedules, source=""):
              f'<title>{_e(cfg.title)}</title><style>{CSS}</style></head>'
              f'<body style="--sat:{float(cfg.style.get("saturation", 0.6)):g};--hue:{int(cfg.style.get("hue", 0))}deg;--bri:{float(cfg.style.get("brightness", 1.0)):g};{palette_vars(cfg.palette)}">']
     parts.append(f'<h1>{_e(cfg.title)}</h1>')
-    parts.append(f'<p class="sub">{len(cfg.sequence)} topics, {_hours(total)} h of content; '
-                 f'{cfg.days} days, {fmt_hhmm(cfg.day_start)}&ndash;{fmt_hhmm(cfg.day_end)}; '
-                 f'grid step {cfg.resolution} min.</p>')
+    if cfg.development:
+        parts.append(f'<p class="sub">{len(cfg.sequence)} topics, {_hours(total)} h of content; '
+                     f'{cfg.days} days, {fmt_hhmm(cfg.day_start)}&ndash;{fmt_hhmm(cfg.day_end)}; '
+                     f'grid step {cfg.resolution} min.</p>')
     if not cfg.development:
         schedules = [default]  # the finished page: one schedule, no mode picker
     parts.append('<div class="controls">')
