@@ -9,5 +9,5 @@
 - Backups from safe-save: `config/.backups/` (git-ignored). Output `out/` is git-ignored;
   regenerate with the build command (N.4).
 - Curses key assignments: `ctrl_bindings.md`.
-- Commit trailer: `Co-Authored-By: Claude <noreply@anthropic.com>` plus the session line.
+- Commit trailer: the co-author and session lines from the session's attribution reminder (this session: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` plus the `Claude-Session:` line).
 - No required dependencies: Python 3 standard library only. Optional: `cvxpy` (with scipy, numpy; bundles HiGHS) for `--solver cvxpy`; tested with cvxpy 1.9.4.
