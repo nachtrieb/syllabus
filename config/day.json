@@ -1,6 +1,7 @@
 {
   "title": "15.737 Advanced SD",
-  "resolution_min": 15,
+  "development": false,
+  "resolution_min": 5,
   "day_labels": [
     "Wed Jan 6",
     "Thu Jan 7"
@@ -41,16 +42,16 @@
   "style": {
     "saturation": 0.6,
     "hue": 0,
-    "brightness": 1.0,
+    "brightness": 1,
     "palette": [
-      "#0072B2",
-      "#E69F00",
-      "#009E73",
-      "#D55E00",
-      "#56B4E9",
-      "#CC79A7",
-      "#F0E442",
-      "#000000"
+      "#FBB4AE",
+      "#B3CDE3",
+      "#CCEBC5",
+      "#DECBE4",
+      "#FED9A6",
+      "#FFFFCC",
+      "#E5D8BD",
+      "#FDDAEC"
     ]
   },
   "flex": {

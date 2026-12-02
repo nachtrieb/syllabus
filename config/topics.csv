@@ -1,9 +1,13 @@
 id,name,hours,instructors,in
-T1,Introduction,1.0,A;C,x
-T2,Foundations,3.0,A,x
-T3,Methods,2.0,C,x
-T4,Case study,1.0,A,x
-T5,Lab 1,1.25,C,x
-T6,Tools,2.0,A,x
-T7,Lab 2,0.75,A;C,x
-T8,Wrap-up,0.5,A;C,x
+T1,Introduction,0:15,A;C,x
+JS3,Petroleum and Delays,1:30,A,x
+JS2,History of Oil Forecasts,0:15,A,x
+T2,Lab 1,1.25,A;C,x
+RN1,Lightbulb Market,0:30,C,x
+T3,Lab 2,0.75,A;C,x
+RN2,Supply Chain Hoarding,1:00,C,x
+RN3,Lessons: SD+AI @ Lutron,0:30,C,x
+T4,Lab 3,0:30,A;C,x
+ZZ,Your cases SD in Action,3:00,A;C,x
+T9,Wrap-up,0.5,A;C,x
+JS1,Natural Gas and Delays,1:00,A,
