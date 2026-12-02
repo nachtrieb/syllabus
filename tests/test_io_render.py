@@ -58,7 +58,10 @@ class TestRender(unittest.TestCase):
         text = render.render(cfg, pack.all_schedules(cfg))
         for gone in ('id="sat"', 'id="hue"', 'id="bri"', 'id="pal"', 'id="copy"', 'id="stylejson"', "PALETTES"):
             self.assertNotIn(gone, text)
-        self.assertIn('id="modes"', text)
+        self.assertNotIn('id="modes"', text)  # no mode picker either
+        self.assertEqual(text.count("<section"), 1)  # one schedule: flexible
+        self.assertIn('id="mode-flexible"', text)
+        self.assertNotIn('class="summary"', text)
         self.assertIn("--c0:", text)  # colours still applied from day.json
 
     def test_escaping(self):

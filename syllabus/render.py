@@ -141,8 +141,9 @@ def _section(cfg, sched, active):
     out = [f'<section class="mode{" active" if active else ""}" id="mode-{sched.mode}">']
     errs = [p for p in sched.problems if p[0] == "error"]
     status = "does not fit" if sched.overflow else ("has errors" if errs else "fits")
-    out.append(
-        f'<p class="summary"><b>{_e(sched.title)}</b>: {status}. Free time {_hours(sched.idle_minutes)} h.</p>')
+    if cfg.development:
+        out.append(
+            f'<p class="summary"><b>{_e(sched.title)}</b>: {status}. Free time {_hours(sched.idle_minutes)} h.</p>')
     out.append(_grid(cfg, sched))
     if sched.overflow:
         out.append('<div class="overflow"><b>Not placed (no room left):</b><ul>')
@@ -158,7 +159,7 @@ CSS = """
 body{font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;margin:24px;color:#222;background:#fff}
 h1{font-size:22px;margin:0 0 4px} h3{font-size:15px;margin:18px 0 6px}
 .sub{color:#666;margin:0 0 14px}
-.controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:0 0 12px}
+.controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:0 0 12px} .controls:empty{display:none}
 .toggle{display:inline-flex;border:1px solid #888;border-radius:6px;overflow:hidden}
 .sat{font-size:13px;color:#444}
 #stylejson{flex-basis:100%;font-size:11px;color:#666;margin:0;white-space:pre-wrap} #copy{font:inherit;font-size:13px;padding:3px 10px}
@@ -261,14 +262,19 @@ def render(cfg, schedules, source=""):
     parts.append(f'<p class="sub">{len(cfg.sequence)} topics, {_hours(total)} h of content; '
                  f'{cfg.days} days, {fmt_hhmm(cfg.day_start)}&ndash;{fmt_hhmm(cfg.day_end)}; '
                  f'grid step {cfg.resolution} min.</p>')
-    parts.append('<div class="controls"><div class="toggle" id="modes">')
-    for s in schedules:
-        on = " on" if s is default else ""
-        flag = " &#9888;" if s.overflow or any(p[0] == "error" for p in s.problems) else ""
-        parts.append(f'<button class="{on.strip()}" data-mode="{s.mode}">{_e(s.title)}{flag}</button>')
-    parts.append('</div>')
+    if not cfg.development:
+        schedules = [default]  # the finished page: one schedule, no mode picker
+    parts.append('<div class="controls">')
+    if cfg.development:
+        parts.append('<div class="toggle" id="modes">')
+        for s in schedules:
+            on = " on" if s is default else ""
+            flag = " &#9888;" if s.overflow or any(p[0] == "error" for p in s.problems) else ""
+            parts.append(f'<button class="{on.strip()}" data-mode="{s.mode}">{_e(s.title)}{flag}</button>')
+        parts.append('</div>')
     # Development controls (day.json "development": true): sliders, palette picker,
-    # Copy settings and the style readout. Off: the page shows only the schedule.
+    # Copy settings, the style readout, the mode picker and the per-mode summary line.
+    # Off: the page shows only the flexible schedule (the legend, and any overflow).
     sat = int(round(100 * float(cfg.style.get("saturation", 0.6))))
     hue = int(cfg.style.get("hue", 0))
     bri = int(round(100 * float(cfg.style.get("brightness", 1.0))))

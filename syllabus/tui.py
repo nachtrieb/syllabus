@@ -22,6 +22,7 @@ Table screen (topics.csv = topics and sequence; timetable.csv)
 Form screen (day.json: every scalar setting, one per line)
   Up/Down   move                     Enter   next line
   e         edit the value
+  Space     toggle a true/false setting (e.g. development)
   p         paste a style block (from the page's Copy settings button)
   +         add a day (after the day label under the cursor, else at the end)
   -         remove the day under the cursor (asks y/n)
@@ -680,7 +681,7 @@ def convert(text, like):
             return True
         if text.lower() in ("n", "no", "false", "0"):
             return False
-        raise ValueError("expected y or n")
+        raise ValueError("expected true or false")
     if isinstance(like, int):
         return int(text)
     if isinstance(like, float):
@@ -689,7 +690,7 @@ def convert(text, like):
 
 
 def show(v):
-    return ("y" if v else "n") if isinstance(v, bool) else str(v)
+    return ("true" if v else "false") if isinstance(v, bool) else str(v)
 
 
 def add_instructor(data, key=None):
@@ -824,7 +825,7 @@ def form_screen(stdscr, config_dir):
         while isinstance(n, int) and len(labels) < n:
             labels.append(f"Day {len(labels) + 1}")
         msg = "'days' is now the number of day_labels; removed it (unsaved)."
-    status = "↑↓ move | Enter next line | e edit | p paste style | + add day | - remove day | n add instructor | x remove instructor | Ctrl-T save | b back | Ctrl-X quit"
+    status = "↑↓ move | Enter next line | e edit | Space toggle true/false | p paste style | + add day | - remove day | n add instructor | x remove instructor | Ctrl-T save | b back | Ctrl-X quit"
 
     def dirty():
         return {p: show(v) for p, v in flatten(data)} != saved
@@ -873,6 +874,8 @@ def form_screen(stdscr, config_dir):
                     set_path(data, p, convert(new.strip(), v))
                 except ValueError as e:
                     msg = f"Not changed: {p}: {e}"
+        elif k == ord(" ") and isinstance(fields[cy][1], bool):
+            set_path(data, fields[cy][0], not fields[cy][1])
         elif k == ord("p"):
             text = paste_box(stdscr)
             stdscr.clear()
