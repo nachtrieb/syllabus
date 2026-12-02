@@ -1,10 +1,10 @@
 {
-  "title": "Two-day class",
+  "title": "15.737 Advanced SD",
   "resolution_min": 15,
   "days": 2,
   "day_labels": [
-    "Day 1",
-    "Day 2"
+    "Wed Jan 6",
+    "Thu Jan 7"
   ],
   "day_start": "08:00",
   "day_end": "16:00",
@@ -30,12 +30,16 @@
   ],
   "instructors": {
     "A": {
-      "name": "Instructor A",
+      "name": "JS",
       "color": "#0072B2"
     },
     "B": {
-      "name": "Instructor B",
+      "name": "HR",
       "color": "#E69F00"
+    },
+    "C": {
+      "name": "RN",
+      "color": "#56B4E9"
     }
   },
   "team_color": "#009E73",

@@ -1,9 +1,9 @@
 id,name,hours,instructors
-T1,Introduction,1.0,A;B
+T1,Introduction,1.0,A;C
 T2,Foundations,3.0,A
-T3,Methods,2.0,B
+T3,Methods,2.0,C
 T4,Case study,1.0,A
-T5,Lab 1,1.25,B
+T5,Lab 1,1.25,C
 T6,Tools,2.0,A
-T7,Lab 2,0.75,A;B
-T8,Wrap-up,0.5,A;B
+T7,Lab 2,0.75,A;C
+T8,Wrap-up,0.5,A;C
