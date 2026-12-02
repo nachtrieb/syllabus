@@ -2,7 +2,7 @@
 
 Per R.'s curses conventions. One column per screen of `python3 -m syllabus edit`.
 
-| Key | Picker | Table (topics/sequence/timetable) | Form (day.json) | Results |
+| Key | Picker | Table (topics+sequence / timetable) | Form (day.json) | Results |
 |---|---|---|---|---|
 | Ctrl-T | | save and stay | save and stay | |
 | Ctrl-V | build HTML and open it | | | |
@@ -16,7 +16,7 @@ Per R.'s curses conventions. One column per screen of `python3 -m syllabus edit`
 | `[` `]` | | move row up / down | | |
 | `b` | | back to picker (asks if unsaved) | back to picker (asks if unsaved) | back to picker |
 | Esc | | cancel typing | cancel typing | |
-| Space | | toggle instructor column (topics) | | |
+| Space | | toggle a ■/· column: instructor or `in` (topics) | | |
 | `+` / `-` | | | add day / remove day under cursor (y/n) | |
 | PgUp PgDn | | page | page | page |
 

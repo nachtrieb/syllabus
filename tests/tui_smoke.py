@@ -24,25 +24,25 @@ def send(s): os.write(fd, s); pump(0.8)
 pump(3)
 DOWN=b"\x1bOB"; RIGHT=b"\x1bOC"
 UP=b"\x1bOA"
-send(DOWN); send(b"\r")            # Topics
-send(RIGHT); send(b"e"); send(b"\x1bOF"); send(b"!"); send(b"\r")   # edit name of row 1 (End, append "!")
-send(UP); send(RIGHT); send(RIGHT); send(RIGHT); send(b" ")   # row 1, column B: toggle off
+send(DOWN); send(b"\r")            # Topics and sequence (fixture is the older format + sequence.csv)
+send(RIGHT); send(b"e"); send(b"\x1bOF"); send(b"!"); send(b"\r")   # row 1 name += "!"
+send(UP); send(RIGHT); send(RIGHT); send(b" ")   # row 1, column B: toggle off
+send(b"]")                         # move T1 below T2
+send(DOWN); send(DOWN); send(RIGHT); send(RIGHT); send(b" ")   # row 4 (T4): 'in' off
 send(b"\x14")                      # Ctrl-T save
 send(b"b")
-send(DOWN); send(b"\r")            # Sequence
-send(b"]"); send(b"\x14"); send(b"b")   # move T1 down, save
-send(UP); send(UP); send(b"\r")    # Day settings
-send(b"n"); send(b"\x14"); send(b"b")   # add instructor C, save
-send(DOWN); send(DOWN); send(DOWN); send(DOWN); send(b"\r")   # Results
+send(UP); send(b"\r")              # Day settings
+send(b"n"); send(b"+"); send(b"\x14"); send(b"b")   # add instructor C and a day, save
+send(DOWN); send(DOWN); send(DOWN); send(b"\r")   # Results
 send(b"\x1b[6~"); send(b"b")
 send(DOWN); send(b"\r")            # Build HTML
 send(b"\x18")                       # Ctrl-X
 pump(1)
 os.waitpid(pid,0)
 print(open(os.path.join(d,"topics.csv")).read())
-print(open(os.path.join(d,"sequence.csv")).read().split())
+print("sequence.csv still there:", os.path.exists(os.path.join(d,"sequence.csv")))
 import json
-print(json.load(open(os.path.join(d,"day.json")))["instructors"])
+j=json.load(open(os.path.join(d,"day.json"))); print(j["instructors"], j["day_labels"])
 print(sorted(os.listdir(os.path.join(d,".backups"))), os.path.exists(out))
 txt = buf.decode("utf-8","replace")
 import re

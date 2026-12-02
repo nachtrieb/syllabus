@@ -19,9 +19,12 @@ instructor). Python 3 standard library only.
   this sequence take the first N palette colors in roster order, and topics
   taught by all of them take color N+1. The default palette is Okabe-Ito
   (color-blind-safe).
-- `topics.csv`: `id,name,hours,instructors` with instructor keys joined by `;`
-  (e.g. `A;B`). In the editor each instructor is a toggle column.
-- `sequence.csv`: `topic_id`, one row per topic in teaching order.
+- `topics.csv`: `id,name,hours,instructors,in`. Row order is the teaching
+  order; `in` = `x` for topics taught in this class (blank keeps a topic on file
+  but out of the class). Instructor keys are joined by `;` (e.g. `A;B`). In the
+  editor this is one screen: a toggle per instructor, `in`, `[ ]` to reorder,
+  and cumulative hours. (An older `sequence.csv` is read if `topics.csv` has no
+  `in` column; the editor folds it in on the next save.)
 - `timetable.csv` (optional): `day,start,end,what` with `what` a topic id,
   `BREAK` or `LUNCH`. Enables the strict-timetable mode. If a day has any
   BREAK/LUNCH rows they replace that day's nominal breaks.

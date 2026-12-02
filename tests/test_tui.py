@@ -20,23 +20,34 @@ class TestTuiHelpers(unittest.TestCase):
     def test_table_roundtrip(self):
         d = make_config()
         cols, rows = tui.read_table(os.path.join(d, "topics.csv"), tui.TABLES["topics.csv"])
-        self.assertEqual(cols, ["id", "name", "hours", "instructors"])
+        self.assertEqual(cols, ["id", "name", "hours", "instructors"])  # fixture is the older format
         with open(os.path.join(d, "topics.csv"), encoding="utf-8") as f:
             self.assertEqual(tui.table_text(cols, rows), f.read())
 
     def test_topics_view_roundtrip(self):
-        d = make_config()
-        path = os.path.join(d, "topics.csv")
-        cols, rows = tui.read_table(path, tui.TABLES["topics.csv"])
-        vcols, vrows = tui.topics_to_view(cols, rows, ["A", "B"])
-        self.assertEqual(vcols, ["id", "name", "hours", "A", "B"])
-        self.assertEqual(vrows[0].values[3:], ["x", "x"])  # Introduction: both
-        self.assertEqual(vrows[1].values[3:], ["x", ""])   # Foundations: A
-        vrows[1].values[4] = "x"
+        d = make_config()  # legacy fixture: no 'in' column, sequence.csv present
+        cols, rows = tui.read_table(os.path.join(d, "topics.csv"), tui.TABLES["topics.csv"])
+        with open(os.path.join(d, "sequence.csv"), "w") as f:
+            f.write("topic_id\nT2\nT1\n")  # T2 first; T3..T8 not in the class
+        vcols, kinds, vrows = tui.topics_to_view(cols, rows, ["A", "B"], tui.read_sequence_ids(d))
+        self.assertEqual(vcols, ["id", "name", "A", "B", "hours", "in"])
+        self.assertEqual(kinds, ["text", "text", "mark", "mark", "num", "mark"])
+        self.assertEqual([r.values[0] for r in vrows][:3], ["T2", "T1", "T3"])
+        self.assertEqual([r.values[-1] for r in vrows][:3], ["x", "x", ""])
+        self.assertEqual(vrows[1].values[2:4], ["x", "x"])  # Introduction: both
+        _, _, cum = tui.topics_computed(vcols, vrows)
+        self.assertEqual([c[0] for c in cum][:3], ["3.00", "4.00", ""])
+        self.assertIn("2 in this class: 4 h", tui.topics_count_line(vcols, vrows, d))
         ocols, orows = tui.topics_from_view(vcols, vrows, ["A", "B"])
-        self.assertEqual(ocols, ["id", "name", "hours", "instructors"])
-        self.assertEqual(orows[1].values[3], "A;B")
-        self.assertEqual(orows[2].values[3], "B")
+        self.assertEqual(ocols, ["id", "name", "hours", "instructors", "in"])
+        self.assertEqual(orows[0].values, ["T2", "Foundations", "3.0", "A", "x"])
+        self.assertEqual(orows[2].values, ["T3", "Methods", "2.0", "B", ""])
+        # written file loads with the same sequence
+        from syllabus import config
+        with open(os.path.join(d, "topics.csv"), "w") as f:
+            f.write(tui.table_text(ocols, orows))
+        os.remove(os.path.join(d, "sequence.csv"))
+        self.assertEqual(config.load(d).sequence, ["T2", "T1"])
 
     def test_add_instructor(self):
         data = {"instructors": {"A": {"name": "a", "color": "#0072B2"}, "B": {"name": "b", "color": "#E69F00"},
@@ -67,19 +78,6 @@ class TestTuiHelpers(unittest.TestCase):
         self.assertEqual(data, {"day_labels": ["Wed Jan 6", "Thu Jan 7", "Day 3"]})
         self.assertEqual(tui.add_day(data, after=0), 1)
         self.assertEqual(data["day_labels"][1], "Day 4")
-
-    def test_sequence_columns(self):
-        d = make_config()
-        _, rows = tui.read_table(os.path.join(d, "sequence.csv"), tui.TABLES["sequence.csv"])
-        heads, kinds, vals = tui.computed_columns(d, "sequence.csv", rows)
-        self.assertEqual(heads, ["topic", "Instructor A", "Instructor B", "hours", "cum h"])
-        self.assertEqual(kinds, ["text", "mark", "mark", "num", "num"])
-        self.assertEqual(vals[0], ["Introduction", "x", "x", "1.00", "1.00"])
-        self.assertEqual(vals[1], ["Foundations", "x", "", "3.00", "4.00"])
-        self.assertEqual(vals[-1][-1], "11.50")
-        # only instructors involved in the sequence get a column
-        heads, _, vals = tui.computed_columns(d, "sequence.csv", rows[1:2])  # Foundations: A only
-        self.assertEqual(heads, ["topic", "Instructor A", "hours", "cum h"])
 
     def test_wrap_status(self):
         text = "a move | Enter next line | e edit | n new | x delete | Ctrl-T save | Ctrl-X quit"

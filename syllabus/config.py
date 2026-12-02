@@ -2,8 +2,11 @@
 
 Files:
   day.json       day times, breaks, instructors, flexibility limits, badness weights
-  topics.csv     id,name,hours,instructors     (instructors: keys joined by ';', e.g. A;B)
-  sequence.csv   topic_id                      (one row per topic, in teaching order)
+  topics.csv     id,name,hours,instructors,in  (instructors: keys joined by ';', e.g. A;B;
+                                                in: x = taught in this class; row order is
+                                                the teaching order)
+  sequence.csv   topic_id                      (legacy, read only when topics.csv has no
+                                                'in' column)
   timetable.csv  day,start,end,what            (optional; strict-timetable mode;
                                                 what = topic id, BREAK or LUNCH)
 
@@ -40,6 +43,10 @@ DEFAULT_WEIGHTS = {
 PALETTE = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#56B4E9", "#CC79A7", "#F0E442", "#000000"]
 
 DEFAULT_STYLE = {"saturation": 0.6, "mono": False, "palette": PALETTE}
+
+
+def truthy(text):
+    return str(text).strip().lower() in ("x", "y", "yes", "1", "true", "in")
 
 
 def parse_instructors(text, known):
@@ -175,6 +182,23 @@ def read_csv_rows(path):
     return clean
 
 
+def _read_sequence_csv(path, topics, errors, warnings):
+    """Legacy sequence.csv (topic_id per row)."""
+    sequence = []
+    try:
+        for n, r in enumerate(read_csv_rows(path), start=2):
+            tid = r.get("topic_id", "")
+            if tid not in topics:
+                errors.append(f"sequence.csv line {n}: unknown topic {tid!r}")
+                continue
+            if tid in sequence:
+                warnings.append(f"sequence.csv line {n}: topic {tid} appears more than once")
+            sequence.append(tid)
+    except OSError as e:
+        errors.append(f"sequence.csv: {e}")
+    return sequence
+
+
 def load(config_dir):
     """Load and validate everything; raise ConfigError listing every problem found."""
     errors, warnings = [], []
@@ -259,8 +283,11 @@ def load(config_dir):
 
     # topics
     topics = {}
+    in_column, in_order = False, []
     try:
         for n, r in enumerate(read_csv_rows(p("topics.csv")), start=2):
+            if "in" in r:
+                in_column = True
             where = f"topics.csv line {n}"
             tid = r.get("id", "")
             if not tid:
@@ -283,25 +310,22 @@ def load(config_dir):
             if not ins:
                 errors.append(f"{where}: no instructor given")
             topics[tid] = Topic(tid, r.get("name", tid) or tid, mins, ins)
+            if truthy(r.get("in", "")):
+                in_order.append(tid)
     except OSError as e:
         errors.append(f"topics.csv: {e}")
 
-    # sequence
+    # sequence: the topics marked 'in', in row order; older configs use sequence.csv
     sequence = []
-    try:
-        for n, r in enumerate(read_csv_rows(p("sequence.csv")), start=2):
-            tid = r.get("topic_id", "")
-            if tid not in topics:
-                errors.append(f"sequence.csv line {n}: unknown topic {tid!r}")
-                continue
-            if tid in sequence:
-                warnings.append(f"sequence.csv line {n}: topic {tid} appears more than once")
-            sequence.append(tid)
-    except OSError as e:
-        errors.append(f"sequence.csv: {e}")
+    if in_column:
+        sequence = in_order
+    elif not os.path.exists(p("sequence.csv")):
+        sequence = list(topics)
+    else:
+        sequence = _read_sequence_csv(p("sequence.csv"), topics, errors, warnings)
     unused = [t for t in topics if t not in sequence]
     if unused:
-        warnings.append("Topics not in the sequence: " + ", ".join(unused))
+        warnings.append("Topics not in this class: " + ", ".join(unused))
 
     # timetable (optional)
     timetable = None

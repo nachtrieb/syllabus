@@ -8,10 +8,12 @@ Picker screen (pick a file or an action)
   Ctrl-V    build the HTML and open it in the browser
   Ctrl-X    quit
 
-Table screen (topics.csv, sequence.csv, timetable.csv)
+Table screen (topics.csv = topics and sequence; timetable.csv)
+  Topics: row order is the teaching order; the "in" column says whether a topic is
+  taught in this class. Columns: id, name, one toggle per instructor, hours, in, cum h.
   Up/Down Left/Right  move           Enter   next line
   e         edit the cell (Left/Right, Home/End, Backspace, Delete; Enter keeps, Esc cancels)
-  Space     toggle an instructor column (topics; e does the same there)
+  Space     toggle a ■/· column (instructor or in; e does the same there)
   n         new row below            x       delete row (asks y/n)
   [ / ]     move row up / down
   Ctrl-T    save and stay            b       back to picker
@@ -46,7 +48,7 @@ os.environ.setdefault("ESCDELAY", "25")
 import curses  # noqa: E402
 
 from . import config as cfgmod  # noqa: E402
-from .safeio import safe_write  # noqa: E402
+from .safeio import backup, safe_write  # noqa: E402
 
 C_HEADER, C_LABEL, C_FIELD, C_FOCUS, C_PRIOR, C_STATUS, C_CHANGED, C_DIM, C_CAT = range(1, 10)
 CTRL_T, CTRL_V, CTRL_X = 20, 22, 24
@@ -54,7 +56,7 @@ ESC = 27
 QUIT = "quit"
 
 TABLES = {
-    "topics.csv": ["id", "name", "hours", "instructors"],
+    "topics.csv": ["id", "name", "hours", "instructors", "in"],
     "sequence.csv": ["topic_id"],
     "timetable.csv": ["day", "start", "end", "what"],
 }
@@ -346,69 +348,65 @@ def column_layout(headings, natural, kinds, avail):
 
 
 def computed_columns(config_dir, fname, rows):
-    """Read-only columns shown after the editable ones: (headings, kinds, values per row).
-
-    sequence.csv: topic, one mark column per instructor involved in the sequence,
-    hours, cumulative hours (two decimals, so the points line up).
-    timetable.csv: topic name."""
-    if fname not in ("sequence.csv", "timetable.csv"):
+    """Read-only columns after the editable ones: (headings, kinds, values per row).
+    timetable.csv: the topic name."""
+    if fname != "timetable.csv":
         return [], [], [[] for _ in rows]
     try:
         tcols, trows = read_table(os.path.join(config_dir, "topics.csv"), TABLES["topics.csv"])
         topics = {r.values[0]: dict(zip(tcols, r.values)) for r in trows}
     except Exception:
         topics = {}
-    if fname == "timetable.csv":
-        return ["topic"], ["text"], [[topics.get(r.values[-1], {}).get("name", "")] for r in rows]
-    roster = instructor_keys(config_dir)
-    names = instructor_names(config_dir)
-    # only instructors involved in this sequence (roster order); updates as rows change
-    involved = set()
-    for r in rows:
-        t = topics.get(r.values[0])
-        if t:
-            involved.update(cfgmod.parse_instructors(t.get("instructors", t.get("instructor", "")), roster))
-    keys = [k for k in roster if k in involved]
-    heads = ["topic"] + [names.get(k, k) for k in keys] + ["hours", "cum h"]
-    kinds = ["text"] + ["mark"] * len(keys) + ["num", "num"]
-    out, acc = [], 0.0
-    for r in rows:
-        t = topics.get(r.values[0])
-        if t is None:
-            out.append(["?? unknown topic"] + [""] * len(keys) + ["", ""])
-            continue
-        try:
-            hrs = float(t.get("hours", 0))
-        except ValueError:
-            hrs = 0.0
-        acc += hrs
-        who = cfgmod.parse_instructors(t.get("instructors", t.get("instructor", "")), keys)
-        # two decimals so the decimal points line up when right-aligned
-        out.append([t.get("name", "")] + [TOGGLE_ON if k in who else "" for k in keys] + [f"{hrs:.2f}", f"{acc:.2f}"])
-    return heads, kinds, out
+    return ["topic"], ["text"], [[topics.get(r.values[-1], {}).get("name", "")] for r in rows]
 
 
-def topics_to_view(cols, rows, keys):
-    """Storage (id,name,hours,instructors) -> view (id,name,hours,<one toggle column per instructor>)."""
+def topics_to_view(cols, rows, keys, seq_ids=None):
+    """Storage rows -> (view columns, kinds, view rows) for the combined Topics screen.
+
+    Storage: id,name,hours,instructors,in (row order = teaching order).
+    View:    id, name, one toggle per instructor, hours, in.
+    A file without an 'in' column (older config) takes its order and 'in' marks from
+    seq_ids (the old sequence.csv), or marks every topic 'in' when there is none."""
     src = "instructors" if "instructors" in cols else ("instructor" if "instructor" in cols else None)
-    base = [c for c in cols if c not in ("instructors", "instructor")]
-    out = []
+    recs = []
     for r in rows:
         d = dict(zip(cols, r.values))
         have = cfgmod.parse_instructors(d.get(src, "") if src else "", keys)
-        vals = [d.get(c, "") for c in base] + [TOGGLE_ON if k in have else "" for k in keys]
-        out.append(Row(vals, vals, extra=[k for k in have if k not in keys]))
-    return base + list(keys), out
+        if "in" in cols:
+            inside = cfgmod.truthy(d.get("in", ""))
+        else:
+            inside = seq_ids is None or d.get("id", "") in seq_ids
+        recs.append((d, have, inside))
+    if "in" not in cols and seq_ids is not None:
+        pos = {t: i for i, t in enumerate(seq_ids)}
+        recs.sort(key=lambda rec: pos.get(rec[0].get("id", ""), len(pos)))  # stable: others keep file order
+    vcols = ["id", "name"] + list(keys) + ["hours", "in"]
+    kinds = ["text", "text"] + ["mark"] * len(keys) + ["num", "mark"]
+    out = []
+    for d, have, inside in recs:
+        vals = [d.get("id", ""), d.get("name", "")] + [TOGGLE_ON if k in have else "" for k in keys] \
+            + [d.get("hours", ""), TOGGLE_ON if inside else ""]
+        orig = vals if ("in" in cols) else None  # a migrated file shows as changed until saved
+        out.append(Row(vals, orig, extra=[k for k in have if k not in keys]))
+    return vcols, kinds, out
 
 
-def topics_from_view(view_cols, rows, keys):
-    base = view_cols[: len(view_cols) - len(keys)]
-    cols = base + ["instructors"]
+def topics_from_view(vcols, rows, keys):
+    cols = ["id", "name", "hours", "instructors", "in"]
     out = []
     for r in rows:
-        on = [k for k, v in zip(keys, r.values[len(base):]) if v == TOGGLE_ON] + r.extra
-        out.append(Row(r.values[: len(base)] + [";".join(on)], None))
+        d = dict(zip(vcols, r.values))
+        on = [k for k in keys if d.get(k) == TOGGLE_ON] + r.extra
+        out.append(Row([d["id"], d["name"], d["hours"], ";".join(on), TOGGLE_ON if d["in"] == TOGGLE_ON else ""], None))
     return cols, out
+
+
+def read_sequence_ids(config_dir):
+    path = os.path.join(config_dir, "sequence.csv")
+    if not os.path.exists(path):
+        return None
+    _, rows = read_table(path, ["topic_id"])
+    return [r.values[0] for r in rows if r.values]
 
 
 def capacity_minutes(config_dir):
@@ -418,55 +416,53 @@ def capacity_minutes(config_dir):
             day = json.load(f)
         length = cfgmod.parse_hhmm(day["day_end"]) - cfgmod.parse_hhmm(day["day_start"])
         brk = sum(int(b["minutes"]) for b in day.get("breaks", []))
-        return day.get("days", 2) * (length - brk)
+        ndays = len(day.get("day_labels") or []) or day.get("days", 2)
+        return ndays * (length - brk)
     except Exception:
         return None
 
 
-def table_info(config_dir, fname, rows, cols):
-    """Read-only helper column: topic names, hours, cumulative hours."""
+def _hours(text):
     try:
-        tcols, trows = read_table(os.path.join(config_dir, "topics.csv"), TABLES["topics.csv"])
-        topics = {r.values[0]: dict(zip(tcols, r.values)) for r in trows}
-    except Exception:
-        topics = {}
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def topics_computed(vcols, rows):
+    """Cumulative hours over the topics marked 'in' (blank for the others)."""
+    ih, iin = vcols.index("hours"), vcols.index("in")
     out, acc = [], 0.0
     for r in rows:
-        if fname in ("sequence.csv", "timetable.csv"):
-            out.append("")
-            continue
-        if fname == "sequence.csv":
-            t = topics.get(r.values[0])
-            if t is None:
-                out.append("?? unknown topic")
-                continue
-            try:
-                acc += float(t.get("hours", 0))
-            except ValueError:
-                pass
-            who = t.get("instructors", t.get("instructor", ""))
-            out.append(f"{t.get('name', '')}  ({t.get('hours', '')} h, {who})  cum {acc:g} h")
-        elif fname == "timetable.csv" and "what" in cols:
-            what = r.values[cols.index("what")]
-            out.append(topics[what].get("name", "") if what in topics else "")
-        elif fname == "topics.csv":
-            out.append(("?? unknown instructor " + ",".join(r.extra)) if r.extra else
-                       ("?? no instructor" if not any(v == TOGGLE_ON for v in r.values[3:]) else ""))
-    return out
+        if r.values[iin] == TOGGLE_ON:
+            acc += _hours(r.values[ih]) or 0.0
+            out.append([f"{acc:.2f}"])
+        else:
+            out.append([""])
+    return ["cum h"], ["num"], out
 
 
-def topics_total_line(rows, config_dir):
-    total = 0.0
-    for r in rows:
-        try:
-            total += float(r.values[2])
-        except (ValueError, IndexError):
-            pass
+def topics_count_line(vcols, rows, config_dir):
+    ih, iin = vcols.index("hours"), vcols.index("in")
+    inside = [r for r in rows if r.values[iin] == TOGGLE_ON]
+    total = sum(_hours(r.values[ih]) or 0.0 for r in inside)
+    text = f"{len(rows)} topics, {len(inside)} in this class: {total:g} h"
     cap = capacity_minutes(config_dir)
-    text = f"{len(rows)} topics, {total:g} h total"
     if cap:
         text += f"; room for {cap / 60:g} h at nominal breaks"
     return text
+
+
+def row_warning(fname, r, vcols, keys):
+    if fname != "topics.csv":
+        return ""
+    if r.extra:
+        return "?? unknown instructor " + ",".join(r.extra)
+    if not any(r.values[vcols.index(k)] == TOGGLE_ON for k in keys):
+        return "?? no instructor"
+    if _hours(r.values[vcols.index("hours")]) is None:
+        return "?? hours"
+    return ""
 
 
 def table_screen(stdscr, config_dir, fname):
@@ -476,52 +472,62 @@ def table_screen(stdscr, config_dir, fname):
     init_colors()
     path = os.path.join(config_dir, fname)
     cols, rows = read_table(path, TABLES[fname])
-    keys = []
+    keys, migrated = [], False
+    names = instructor_names(config_dir)
     if fname == "topics.csv":
         keys = instructor_keys(config_dir)
-        cols, rows = topics_to_view(cols, rows, keys)
-    names = instructor_names(config_dir)
-    headings = [names.get(c, c) if i >= len(cols) - len(keys) else c for i, c in enumerate(cols)]
-    ntoggle = len(keys)
-    first_toggle = len(cols) - ntoggle
-    struct_dirty = False
-    cy, cx, top, msg = 0, 0, 0, ""
-    status = ("↑↓←→ move | Enter next line | e edit" + (" | Space toggle instructor" if ntoggle else "")
+        seq_ids = read_sequence_ids(config_dir) if "in" not in cols else None
+        migrated = "in" not in cols
+        cols, kinds, rows = topics_to_view(cols, rows, keys, seq_ids)
+        headings = [names.get(c, c) for c in cols]
+    else:
+        kinds = ["text"] * len(cols)
+        headings = list(cols)
+    marks = [i for i, k in enumerate(kinds) if k == "mark"]
+    struct_dirty = migrated
+    cy, cx, top = 0, 0, 0
+    msg = "Order and 'in' taken from sequence.csv; Ctrl-T saves them into topics.csv." if migrated and rows else ""
+    status = ("↑↓←→ move | Enter next line | e edit" + (" | Space toggle" if marks else "")
               + " | n new | x delete | [ ] move row | Ctrl-T save | b back | Ctrl-X quit")
 
     def dirty():
         return struct_dirty or any(r.dirty(i) for r in rows for i in range(len(cols)))
 
+    def shown(i, v):
+        """Cell text as displayed: marks as ■/·, numbers right-aligned to 2 decimals."""
+        if kinds[i] == "mark":
+            return "■" if v == TOGGLE_ON else "·"
+        if kinds[i] == "num":
+            f = _hours(v)
+            return f"{f:.2f}" if f is not None else v
+        return v
+
     while True:
         stdscr.erase()
         h, w = stdscr.getmaxyx()
         draw_title(stdscr, "Syllabus: " + fname.split(".")[0], fname)
-        c_heads, c_kinds, c_vals = computed_columns(config_dir, fname, rows)
-        all_heads = headings + c_heads
-        kinds = ["mark" if i >= first_toggle else "text" for i in range(len(cols))] + c_kinds
-        natural = [max([len(c)] + [len(r.values[i]) for r in rows]) + 2 for i, c in enumerate(cols)]
-        natural += [max([len(c)] + [len(v[j]) for v in c_vals]) + 2 for j, c in enumerate(c_heads)]
-        widths, head_lines = column_layout(all_heads, natural, kinds, w - 6)
-        nhead = max(len(hl) for hl in head_lines)
         if fname == "topics.csv":
-            count = topics_total_line(rows, config_dir)
-        elif fname == "sequence.csv":
-            cap = capacity_minutes(config_dir)
-            total = c_vals[-1][-1] if c_vals and c_vals[-1] and c_vals[-1][-1] else "0"
-            count = f"{len(rows)} topics in sequence, {float(total):g} h" + (f"; room for {cap / 60:g} h at nominal breaks" if cap else "")
+            c_heads, c_kinds, c_vals = topics_computed(cols, rows)
         else:
-            count = f"{len(rows)} rows"
+            c_heads, c_kinds, c_vals = computed_columns(config_dir, fname, rows)
+        all_heads = headings + c_heads
+        all_kinds = kinds + c_kinds
+        natural = [max([len(hd)] + [len(shown(i, r.values[i])) for r in rows]) + 2 for i, hd in enumerate(headings)]
+        natural += [max([len(c)] + [len(v[j]) for v in c_vals]) + 2 for j, c in enumerate(c_heads)]
+        widths, head_lines = column_layout(all_heads, natural, all_kinds, w - 6)
+        nhead = max(len(hl) for hl in head_lines)
+        count = topics_count_line(cols, rows, config_dir) if fname == "topics.csv" else f"{len(rows)} rows"
         safe_addstr(stdscr, 1, 0, " " + count, cp(C_PRIOR))
         x = 5
         for i in range(len(all_heads)):
             hl = head_lines[i]
             for j, line in enumerate(hl):  # bottom-align so short headings sit on the rule
-                if kinds[i] == "num":
+                if all_kinds[i] == "num":
                     line = line.rjust(widths[i] - 1)
+                elif all_kinds[i] == "mark":
+                    line = line.center(widths[i] - 1)
                 safe_addstr(stdscr, 2 + nhead - len(hl) + j, x, line,
                             cp(C_PRIOR) | (curses.A_BOLD if i < len(cols) else 0))
-            if i == len(cols) - 1 and c_heads:
-                x += 1  # small gap between editable and read-only columns
             x += widths[i]
         info_x = x + 1
         safe_addstr(stdscr, 2 + nhead, 0, "─" * w, cp(C_PRIOR))
@@ -533,41 +539,41 @@ def table_screen(stdscr, config_dir, fname):
             top = cy
         if cy >= top + body_h:
             top = cy - body_h + 1
-        info = table_info(config_dir, fname, rows, cols)
+        iin = cols.index("in") if fname == "topics.csv" else None
         for k in range(body_h):
             ri = top + k
             if ri >= len(rows):
                 break
             y, r = y0 + k, rows[ri]
+            out_of_class = iin is not None and r.values[iin] != TOGGLE_ON
             safe_addstr(stdscr, y, 0, f"{ri + 1:>3} ", cp(C_LABEL) | (curses.A_BOLD if ri == cy else 0))
             x = 5
             for i in range(len(cols)):
-                v = r.values[i][: widths[i] - 1]
-                if i >= first_toggle:
-                    v = ("■" if r.values[i] == TOGGLE_ON else "·").center(widths[i] - 1)
+                wd = widths[i] - 1
+                v = shown(i, r.values[i])
+                v = v.center(wd) if kinds[i] == "mark" else (v.rjust(wd) if kinds[i] == "num" else v)
                 if ri == cy and i == cx:
                     attr = cp(C_FOCUS)
                 elif r.dirty(i):
                     attr = cp(C_CHANGED) | curses.A_BOLD
+                elif out_of_class:
+                    attr = cp(C_DIM) | curses.A_BOLD
                 else:
                     attr = cp(C_FIELD)
-                safe_addstr(stdscr, y, x, v.ljust(widths[i] - 1), attr)
+                safe_addstr(stdscr, y, x, v[:wd].ljust(wd), attr)
                 x += widths[i]
-            if c_heads:
-                x += 1
-                for j, v in enumerate(c_vals[ri]):
-                    i = len(cols) + j
-                    wd = widths[i] - 1
-                    if kinds[i] == "mark":
-                        v = ("■" if v == TOGGLE_ON else "·").center(wd)
-                    elif kinds[i] == "num":
-                        v = v.rjust(wd)
-                    attr = cp(C_PRIOR) if v.startswith("??") else cp(C_CAT)
-                    safe_addstr(stdscr, y, x, v[:wd].ljust(wd), attr)
-                    x += widths[i]
-            if ri < len(info) and info[ri]:
-                warn = info[ri].startswith("??")
-                safe_addstr(stdscr, y, info_x, info[ri], cp(C_PRIOR) if warn else cp(C_CAT))
+            for j, v in enumerate(c_vals[ri] if ri < len(c_vals) else []):
+                i = len(cols) + j
+                wd = widths[i] - 1
+                if all_kinds[i] == "mark":
+                    v = ("■" if v == TOGGLE_ON else "·").center(wd)
+                elif all_kinds[i] == "num":
+                    v = v.rjust(wd)
+                safe_addstr(stdscr, y, x, v[:wd].ljust(wd), cp(C_PRIOR) if v.startswith("??") else cp(C_CAT))
+                x += widths[i]
+            warn = row_warning(fname, r, cols, keys)
+            if warn:
+                safe_addstr(stdscr, y, info_x, warn, cp(C_PRIOR))
         if not rows:
             safe_addstr(stdscr, y0, 5, "(empty: press n to add a row)", cp(C_DIM) | curses.A_BOLD)
         draw_status(stdscr, status, msg)
@@ -586,7 +592,7 @@ def table_screen(stdscr, config_dir, fname):
             cy = max(0, cy - body_h)
         elif k == curses.KEY_NPAGE:
             cy = min(max(0, len(rows) - 1), cy + body_h)
-        elif k in (ord("e"), ord(" ")) and rows and cx >= first_toggle:
+        elif k in (ord("e"), ord(" ")) and rows and kinds[cx] == "mark":
             rows[cy].values[cx] = "" if rows[cy].values[cx] == TOGGLE_ON else TOGGLE_ON
         elif k == ord("e") and rows:
             xx = 5 + sum(widths[:cx])
@@ -595,11 +601,15 @@ def table_screen(stdscr, config_dir, fname):
                 rows[cy].values[cx] = new.strip()
         elif k == ord("n"):
             at = cy + 1 if rows else 0
-            rows.insert(at, Row([""] * len(cols), None))
+            vals = [""] * len(cols)
+            if iin is not None:
+                vals[iin] = TOGGLE_ON  # a new topic is in the class until toggled out
+            rows.insert(at, Row(vals, None))
             cy, cx = at, 0
             struct_dirty = True
         elif k == ord("x") and rows:
-            if confirm(stdscr, f"Delete row {cy + 1} ({', '.join(v for v in rows[cy].values[:first_toggle] if v)})?"):
+            label = ", ".join(v for i, v in enumerate(rows[cy].values) if v and kinds[i] != "mark")
+            if confirm(stdscr, f"Delete row {cy + 1} ({label})?"):
                 del rows[cy]
                 struct_dirty = True
         elif k in (ord("["), ord("]")) and rows:
@@ -615,7 +625,13 @@ def table_screen(stdscr, config_dir, fname):
             for r in rows:
                 r.orig, r.moved = list(r.values), False
             struct_dirty = False
-            msg = "Saved" + (f" (backup {os.path.basename(bak)})" if bak else "") + ". " + check_config(config_dir)
+            msg = "Saved" + (f" (backup {os.path.basename(bak)})" if bak else "") + "."
+            seq = os.path.join(config_dir, "sequence.csv")
+            if fname == "topics.csv" and os.path.exists(seq):
+                sbak = backup(seq)
+                os.remove(seq)
+                msg += f" sequence.csv retired (copy in .backups/{os.path.basename(sbak)})."
+            msg += " " + check_config(config_dir)
         elif k == ord("b"):
             if not dirty() or confirm(stdscr, "Unsaved changes. Discard them?"):
                 return None
@@ -895,8 +911,7 @@ def results_screen(stdscr, config_dir):
 
 ITEMS = [
     ("Day settings", "day.json"),
-    ("Topics", "topics.csv"),
-    ("Sequence", "sequence.csv"),
+    ("Topics and sequence", "topics.csv"),
     ("Timetable (strict-timetable mode)", "timetable.csv"),
     ("Results: badness, checks, sequence", "results"),
     ("Build HTML", None),

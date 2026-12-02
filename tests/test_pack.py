@@ -145,6 +145,16 @@ class TestInstructors(unittest.TestCase):
         self.assertIn(cfg.team_color, html)
 
 
+    def test_in_column_sets_sequence(self):
+        d = make_config(topics=[("X", "One", "1", "A"), ("Y", "Two", "1", "B"), ("Z", "Three", "1", "A")])
+        with open(d + "/topics.csv", "w") as f:
+            f.write("id,name,hours,instructors,in\nZ,Three,1,A,x\nX,One,1,A,\nY,Two,1,B,x\n")
+        with open(d + "/sequence.csv", "w") as f:
+            f.write("topic_id\nX\n")  # ignored once topics.csv has 'in'
+        cfg = config.load(d)
+        self.assertEqual(cfg.sequence, ["Z", "Y"])
+        self.assertTrue(any("not in this class" in w for w in cfg.warnings))
+
     def test_days_from_labels(self):
         d = make_config(day_overrides={"days": 2, "day_labels": ["Mon", "Tue", "Wed"]})
         cfg = config.load(d)
