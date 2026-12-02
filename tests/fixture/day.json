@@ -1,5 +1,6 @@
 {
   "title": "Two-day class",
+  "development": true,
   "resolution_min": 15,
   "day_labels": [
     "Day 1",

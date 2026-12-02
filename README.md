@@ -38,7 +38,8 @@ Durations, times and shift limits must be multiples of `resolution_min`.
 instructors who teach at least one topic in the sequence. Blocks are colored by
 who teaches: one instructor -> their palette color; everyone teaching this
 class -> the next palette color (labelled Both or All); any other group -> stripes of the members' colors.
-Controls at the top: mode, saturation, hue and brightness sliders (saturation 0 is black
+Controls at the top: mode; with `"development": true` in day.json also
+saturation, hue and brightness sliders (saturation 0 is black
 and white), and a palette picker (day.json's palette or a preset). The picker
 shows the hex values in use, ready to paste into `style.palette`. Colour is
 never the only cue: each block also names its topic, instructors and times. Badness, checks and the sequence are in the editor's

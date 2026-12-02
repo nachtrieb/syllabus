@@ -52,6 +52,15 @@ class TestRender(unittest.TestCase):
         st = {"saturation": 0.39, "hue": 0, "brightness": 1.15, "palette": ["#FBB4AE", "#B3CDE3"]}
         self.assertEqual(json.loads("{" + render.style_block(st) + "}"), {"style": st})
 
+    def test_development_off_hides_controls(self):
+        d = make_config(day_overrides={"development": False})
+        cfg = config.load(d)
+        text = render.render(cfg, pack.all_schedules(cfg))
+        for gone in ('id="sat"', 'id="hue"', 'id="bri"', 'id="pal"', 'id="copy"', 'id="stylejson"', "PALETTES"):
+            self.assertNotIn(gone, text)
+        self.assertIn('id="modes"', text)
+        self.assertIn("--c0:", text)  # colours still applied from day.json
+
     def test_escaping(self):
         d = make_config(topics=[("X", "<b>bold</b> & co", "1", "A")])
         cfg = config.load(d)

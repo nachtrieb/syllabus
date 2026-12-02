@@ -44,7 +44,7 @@ os.waitpid(pid,0)
 print(open(os.path.join(d,"topics.csv")).read())
 print("sequence.csv still there:", os.path.exists(os.path.join(d,"sequence.csv")))
 import json
-j=json.load(open(os.path.join(d,"day.json"))); print(j["instructors"], j["day_labels"], j["style"])
+j=json.load(open(os.path.join(d,"day.json"))); print(j["instructors"], j["day_labels"], j["style"], "development:", j.get("development"))
 print(sorted(os.listdir(os.path.join(d,".backups"))), os.path.exists(out))
 txt = buf.decode("utf-8","replace")
 import re

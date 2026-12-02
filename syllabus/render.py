@@ -161,7 +161,7 @@ h1{font-size:22px;margin:0 0 4px} h3{font-size:15px;margin:18px 0 6px}
 .controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:0 0 12px}
 .toggle{display:inline-flex;border:1px solid #888;border-radius:6px;overflow:hidden}
 .sat{font-size:13px;color:#444}
-#stylejson{font-size:11px;color:#666;margin:0 0 10px;white-space:pre-wrap} #copy{font:inherit;font-size:13px;padding:3px 10px}
+#stylejson{flex-basis:100%;font-size:11px;color:#666;margin:0;white-space:pre-wrap} #copy{font:inherit;font-size:13px;padding:3px 10px}
 .sat input{vertical-align:middle} .sat output{display:inline-block;width:3.2em;font-variant-numeric:tabular-nums}
 .toggle button{font:inherit;border:0;padding:6px 14px;background:#f4f4f4;cursor:pointer;border-right:1px solid #ccc}
 .toggle button:last-child{border-right:0}
@@ -203,7 +203,7 @@ footer{margin-top:24px;color:#888;font-size:12px}
 @media print{.controls{display:none} body{margin:10mm}}
 """
 
-JS = """
+DEV_JS = """
 document.getElementById('sat').addEventListener('input',function(e){
  document.body.style.setProperty('--sat',(e.target.value/100).toString());
  document.getElementById('satv').textContent=(e.target.value/100).toFixed(2);
@@ -235,6 +235,9 @@ document.getElementById('hue').addEventListener('input',function(e){
  document.body.style.setProperty('--hue',e.target.value+'deg');
  document.getElementById('huev').textContent=e.target.value+'\u00b0';
 });
+"""
+
+JS = """
 document.querySelectorAll('#modes button').forEach(function(b){
  b.addEventListener('click',function(){
   document.querySelectorAll('#modes button').forEach(function(x){x.classList.toggle('on',x===b)});
@@ -264,25 +267,29 @@ def render(cfg, schedules, source=""):
         flag = " &#9888;" if s.overflow or any(p[0] == "error" for p in s.problems) else ""
         parts.append(f'<button class="{on.strip()}" data-mode="{s.mode}">{_e(s.title)}{flag}</button>')
     parts.append('</div>')
+    # Development controls (day.json "development": true): sliders, palette picker,
+    # Copy settings and the style readout. Off: the page shows only the schedule.
     sat = int(round(100 * float(cfg.style.get("saturation", 0.6))))
     hue = int(cfg.style.get("hue", 0))
-    # Saturation 0 gives black and white. Hue is a development aid: away from 0 the
-    # palette is no longer the colour-blind-safe one.
-    parts.append(f'<label class="sat">Saturation <input type="range" id="sat" min="0" max="100" value="{sat}">'
-                 f'<output id="satv">{sat / 100:.2f}</output></label>')
-    parts.append(f'<label class="sat">Hue <input type="range" id="hue" min="-180" max="180" value="{hue}">'
-                 f'<output id="huev">{hue}&deg;</output></label>')
     bri = int(round(100 * float(cfg.style.get("brightness", 1.0))))
-    parts.append(f'<label class="sat">Brightness <input type="range" id="bri" min="50" max="150" value="{bri}">'
-                 f'<output id="briv">{bri / 100:.2f}</output></label>')
-    opts = '<option value="day.json">day.json</option>' + "".join(
-        f'<option value="{_e(n)}">{_e(n)}</option>' for n in PRESETS)
-    parts.append(f'<label class="sat">Palette <select id="pal">{opts}</select></label>'
-                 '<button id="copy" type="button" title="copies the style block for day.json">Copy settings</button></div>')
-    style_now = {"saturation": sat / 100, "hue": hue, "brightness": bri / 100, "palette": cfg.palette}
-    parts.append(f'<pre id="stylejson" title="paste over \'style\' in day.json">{_e(style_block(style_now))}</pre>')
-    palettes = dict(PRESETS, **{"day.json": cfg.palette})
-    parts.append(f'<script>var PALETTES={json.dumps(palettes)},NUSED={max(len(cfg.teaching) + 1, 2)},NSLOTS={NSLOTS};</script>')
+    if cfg.development:
+        # Saturation 0 gives black and white. Hue is a development aid: away from 0 the
+        # palette is no longer the colour-blind-safe one.
+        parts.append(f'<label class="sat">Saturation <input type="range" id="sat" min="0" max="100" value="{sat}">'
+                     f'<output id="satv">{sat / 100:.2f}</output></label>')
+        parts.append(f'<label class="sat">Hue <input type="range" id="hue" min="-180" max="180" value="{hue}">'
+                     f'<output id="huev">{hue}&deg;</output></label>')
+        parts.append(f'<label class="sat">Brightness <input type="range" id="bri" min="50" max="150" value="{bri}">'
+                     f'<output id="briv">{bri / 100:.2f}</output></label>')
+        opts = '<option value="day.json">day.json</option>' + "".join(
+            f'<option value="{_e(n)}">{_e(n)}</option>' for n in PRESETS)
+        parts.append(f'<label class="sat">Palette <select id="pal">{opts}</select></label>'
+                     '<button id="copy" type="button" title="copies the style block for day.json">Copy settings</button>')
+        style_now = {"saturation": sat / 100, "hue": hue, "brightness": bri / 100, "palette": cfg.palette}
+        parts.append(f'<pre id="stylejson" title="paste over \'style\' in day.json">{_e(style_block(style_now))}</pre>')
+        palettes = dict(PRESETS, **{"day.json": cfg.palette})
+        parts.append(f'<script>var PALETTES={json.dumps(palettes)},NUSED={max(len(cfg.teaching) + 1, 2)},NSLOTS={NSLOTS};</script>')
+    parts.append('</div>')
     parts.append('<div class="legend">')
     teaching = cfg.teaching  # only instructors who teach in this sequence, not the whole roster
     for k in teaching:
@@ -296,5 +303,5 @@ def render(cfg, schedules, source=""):
     for s in schedules:
         parts.append(_section(cfg, s, s is default))
     parts.append(f'<footer>Generated {stamp} by <code>python3 -m syllabus build</code>{" from " + _e(source) if source else ""}.</footer>')
-    parts.append(f'<script>{JS}</script></body></html>')
+    parts.append(f'<script>{(DEV_JS if cfg.development else "") + JS}</script></body></html>')
     return "".join(parts)

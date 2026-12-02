@@ -676,11 +676,11 @@ def set_path(obj, path, value):
 def convert(text, like):
     """Parse text into the type of the original value. Raises ValueError."""
     if isinstance(like, bool):
-        if text.lower() in ("true", "yes", "1"):
+        if text.lower() in ("y", "yes", "true", "1"):
             return True
-        if text.lower() in ("false", "no", "0"):
+        if text.lower() in ("n", "no", "false", "0"):
             return False
-        raise ValueError("expected true or false")
+        raise ValueError("expected y or n")
     if isinstance(like, int):
         return int(text)
     if isinstance(like, float):
@@ -689,7 +689,7 @@ def convert(text, like):
 
 
 def show(v):
-    return str(v).lower() if isinstance(v, bool) else str(v)
+    return ("y" if v else "n") if isinstance(v, bool) else str(v)
 
 
 def add_instructor(data, key=None):
@@ -810,6 +810,14 @@ def form_screen(stdscr, config_dir):
         data = json.load(f)
     saved = {p: show(v) for p, v in flatten(data)}
     cy, top, msg = 0, 0, ""
+    if "development" not in data:  # older files: show the switch (default on), saved on Ctrl-T
+        items = list(data.items())
+        data.clear()
+        for k, v in items:
+            data[k] = v
+            if k == "title":
+                data["development"] = True
+        data.setdefault("development", True)
     if "days" in data:  # older files: the day count is now len(day_labels)
         n = data.pop("days")
         labels = data.setdefault("day_labels", [])

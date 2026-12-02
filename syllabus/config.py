@@ -134,6 +134,7 @@ class Config:
     day_end: int
     breaks: list
     instructors: dict  # the standing roster: key -> {"name"}, in day.json order
+    development: bool  # page shows the style controls
     style: dict  # {"saturation": 0..1, "hue": degrees, "brightness": 0.5..1.5, "palette": [colours]}
     flex: dict
     weights: dict
@@ -368,6 +369,6 @@ def load(config_dir):
         title=day.get("title", "Syllabus"),
         resolution=res, days=ndays, day_labels=labels,
         day_start=day_start, day_end=day_end, breaks=breaks,
-        instructors=instructors, style=style, flex=flex, weights=weights,
+        instructors=instructors, development=bool(day.get("development", True)), style=style, flex=flex, weights=weights,
         topics=topics, sequence=sequence, timetable=timetable, warnings=warnings,
     )
