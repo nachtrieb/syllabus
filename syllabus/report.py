@@ -1,0 +1,44 @@
+"""Text report of every mode: fit, badness breakdown, checks, and the sequence."""
+from .config import fmt_hhmm
+
+
+def summary_lines(cfg, schedules):
+    lines = []
+    for s in schedules:
+        fit = f"OVERFLOW {sum(m for _, m in s.overflow)} min" if s.overflow else "fits"
+        errs = sum(p[0] == "error" for p in s.problems)
+        lines.append(f"{s.title}: {fit}, badness {s.badness:g}, free {s.idle_minutes} min"
+                     + (f", {errs} error(s)" if errs else ""))
+    return lines
+
+
+def who(cfg, keys):
+    keys = list(keys)
+    if len(keys) > 1 and len(keys) == len(cfg.instructors):
+        return "both" if len(keys) == 2 else "all"
+    return "+".join(keys)
+
+
+def report_lines(cfg, schedules):
+    out = summary_lines(cfg, schedules)
+    for w in cfg.warnings:
+        out.append("warning: " + w)
+    for s in schedules:
+        out += ["", f"== {s.title}  (badness {s.badness:g})"]
+        for sev, text in s.problems:
+            out.append(f"  [{sev}] {text}")
+        for tid, m in s.overflow:
+            out.append(f"  [not placed] {cfg.topics[tid].name}: {m} min")
+        for i in s.items:
+            out.append(f"  {i.cost:5g}  {i.text}")
+        if not s.items:
+            out.append("  no badness")
+        for d in range(cfg.days):
+            brs = ", ".join(f"{b.name} {fmt_hhmm(b.start)}-{fmt_hhmm(b.end)}" for b in s.day_breaks[d])
+            out.append(f"  {cfg.day_labels[d]} breaks: {brs}")
+    out += ["", "== Sequence", f"  {'#':>2}  {'id':<6} {'topic':<28} {'h':>5}  {'who':<8} {'cum h':>6}"]
+    acc = 0
+    for n, t in enumerate(cfg.seq_topics, 1):
+        acc += t.minutes
+        out.append(f"  {n:>2}  {t.id:<6} {t.name[:28]:<28} {t.minutes / 60:>5g}  {who(cfg, t.instructors):<8} {acc / 60:>6g}")
+    return out

@@ -20,6 +20,36 @@ def _text_color(hex_color):
     return "#111" if L > 0.35 else "#fff"
 
 
+def who_label(cfg, keys):
+    keys = list(keys)
+    if len(keys) > 1 and len(keys) == len(cfg.instructors):
+        return "Both" if len(keys) == 2 else "All"
+    return " + ".join(cfg.instructors.get(k, {}).get("name", k) for k in keys)
+
+
+def block_fill(cfg, keys):
+    """CSS background, text color and class for a block taught by `keys`.
+
+    One instructor: their color. Every instructor: the team color.
+    Any other group: diagonal stripes of the members' colors.
+    The class picks the black-and-white pattern (body.mono)."""
+    keys = list(keys)
+    order = list(cfg.instructors)
+    if len(keys) == 1:
+        c = cfg.instructors.get(keys[0], {}).get("color", "#999")
+        return _e(c), _text_color(c), f"pat{order.index(keys[0]) % 6 if keys[0] in order else 0}"
+    if len(keys) == len(order):
+        c = cfg.team_color
+        return _e(c), _text_color(c), "patteam"
+    cols = [cfg.instructors.get(k, {}).get("color", "#999") for k in keys]
+    stops, w = [], 14
+    for i, c in enumerate(cols):
+        stops.append(f"{_e(c)} {i * w}px {(i + 1) * w}px")
+    fill = f"repeating-linear-gradient(135deg,{','.join(stops)})"
+    dark = sum(_text_color(c) == "#fff" for c in cols) > len(cols) / 2
+    return fill, "#fff" if dark else "#111", "patgroup"
+
+
 def _e(s):
     return html.escape(str(s), quote=True)
 
@@ -57,17 +87,17 @@ def _grid(cfg, sched):
                 f'<span>{_e(b.name)} {fmt_hhmm(b.start)}&ndash;{fmt_hhmm(b.end)}</span></div>')
         for p in [p for p in sched.pieces if p.day == d]:
             tp = cfg.topics[p.topic_id]
-            ins = cfg.instructors.get(tp.instructor, {})
-            color = ins.get("color", "#999")
+            fill, fg, cls = block_fill(cfg, tp.instructors)
+            who = who_label(cfg, tp.instructors)
             part = f" ({p.part}/{p.nparts})" if p.nparts > 1 else ""
             h = p.minutes * PX_PER_MIN
-            tip = f"{tp.name}{part}\n{fmt_hhmm(p.start)}-{fmt_hhmm(p.end)} ({p.minutes} min of {tp.minutes})\n{ins.get('name', tp.instructor)}"
+            tip = f"{tp.name}{part}\n{fmt_hhmm(p.start)}-{fmt_hhmm(p.end)} ({p.minutes} min of {tp.minutes})\n{who}"
             size = "tiny" if h < 26 else ("small" if h < 52 else "")
             out.append(
-                f'<div class="blk {size}" style="top:{top(p.start):.1f}px;height:{h:.1f}px;'
-                f'background:{_e(color)};color:{_text_color(color)}" title="{_e(tip)}">'
+                f'<div class="blk {size} {cls}" style="top:{top(p.start):.1f}px;height:{h:.1f}px;'
+                f'background:{fill};color:{fg}" title="{_e(tip)}">'
                 f'<div class="bname">{_e(tp.name)}{_e(part)}</div>'
-                f'<div class="bmeta">{fmt_hhmm(p.start)}&ndash;{fmt_hhmm(p.end)} &middot; {_e(ins.get("name", tp.instructor))}</div>'
+                f'<div class="bmeta">{fmt_hhmm(p.start)}&ndash;{fmt_hhmm(p.end)} &middot; {_e(who)}</div>'
                 f'</div>')
         out.append('</div></div>')
     out.append('</div>')
@@ -79,27 +109,13 @@ def _section(cfg, sched, active):
     errs = [p for p in sched.problems if p[0] == "error"]
     status = "does not fit" if sched.overflow else ("has errors" if errs else "fits")
     out.append(
-        f'<p class="summary"><b>{_e(sched.title)}</b>: {status}. '
-        f'Badness <b>{sched.badness:g}</b>. Free time {_hours(sched.idle_minutes)} h.</p>')
+        f'<p class="summary"><b>{_e(sched.title)}</b>: {status}. Free time {_hours(sched.idle_minutes)} h.</p>')
     out.append(_grid(cfg, sched))
     if sched.overflow:
         out.append('<div class="overflow"><b>Not placed (no room left):</b><ul>')
         for tid, m in sched.overflow:
             out.append(f'<li>{_e(cfg.topics[tid].name)}: {m} min</li>')
         out.append('</ul></div>')
-    if sched.problems:
-        out.append('<h3>Checks</h3><ul class="problems">')
-        for sev, text in sched.problems:
-            out.append(f'<li class="{sev}"><b>{sev}</b>: {_e(text)}</li>')
-        out.append('</ul>')
-    out.append('<h3>Badness</h3>')
-    if sched.items:
-        out.append('<table class="bad"><tr><th>cost</th><th>why</th></tr>')
-        for i in sched.items:
-            out.append(f'<tr><td>{i.cost:g}</td><td>{_e(i.text)}</td></tr>')
-        out.append(f'<tr class="tot"><td>{sched.badness:g}</td><td>total</td></tr></table>')
-    else:
-        out.append('<p>None.</p>')
     out.append('</section>')
     return "".join(out)
 
@@ -109,7 +125,10 @@ CSS = """
 body{font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;margin:24px;color:#222;background:#fff}
 h1{font-size:22px;margin:0 0 4px} h3{font-size:15px;margin:18px 0 6px}
 .sub{color:#666;margin:0 0 14px}
-.toggle{display:inline-flex;border:1px solid #888;border-radius:6px;overflow:hidden;margin:0 0 12px}
+.controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:0 0 12px}
+.toggle{display:inline-flex;border:1px solid #888;border-radius:6px;overflow:hidden}
+.sat{font-size:13px;color:#444} .sat input{vertical-align:middle}
+body.mono .sat{opacity:.35}
 .toggle button{font:inherit;border:0;padding:6px 14px;background:#f4f4f4;cursor:pointer;border-right:1px solid #ccc}
 .toggle button:last-child{border-right:0}
 .toggle button.on{background:#333;color:#fff}
@@ -143,18 +162,41 @@ th{background:#f4f4f4} table.bad td:first-child{text-align:right;font-variant-nu
 tr.tot td{font-weight:600}
 .topics td.n{text-align:right;font-variant-numeric:tabular-nums}
 footer{margin-top:24px;color:#888;font-size:12px}
-@media print{.toggle{display:none} body{margin:10mm}}
+.legend i.brkswatch{background:#ececec;border:1px solid #bbb}
+.blk,.legend i{filter:saturate(var(--sat,1))}
+body.mono .blk,body.mono .legend i{filter:grayscale(1) contrast(1.05)}
+.legend i{position:relative}
+.blk.patgroup .bname,.blk.patgroup .bmeta{display:inline-block;background:rgba(255,255,255,.88);color:#000;padding:0 3px;border-radius:2px}
+body.mono .blk::after,body.mono .legend i::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.55}
+body.mono .pat1::after{background:repeating-linear-gradient(45deg,#000 0 2px,transparent 2px 9px)}
+body.mono .pat2::after{background:radial-gradient(#000 1.3px,transparent 1.6px) 0 0/8px 8px}
+body.mono .pat3::after{background:repeating-linear-gradient(0deg,#000 0 2px,transparent 2px 8px)}
+body.mono .pat4::after{background:repeating-linear-gradient(-45deg,#000 0 2px,transparent 2px 9px)}
+body.mono .pat5::after{background:repeating-linear-gradient(90deg,#000 0 2px,transparent 2px 8px)}
+body.mono .patteam::after{background:repeating-linear-gradient(45deg,#000 0 1.5px,transparent 1.5px 8px),repeating-linear-gradient(-45deg,#000 0 1.5px,transparent 1.5px 8px)}
+body.mono .blk .bname,body.mono .blk .bmeta{position:relative;z-index:1;display:inline-block;background:rgba(255,255,255,.85);color:#000;padding:0 3px;border-radius:2px}
+body.mono .blk{color:#000!important}
+@media print{.controls{display:none} body{margin:10mm}}
 """
 
 JS = """
-document.querySelectorAll('.toggle button').forEach(function(b){
+document.querySelectorAll('#palette button').forEach(function(b){
  b.addEventListener('click',function(){
-  document.querySelectorAll('.toggle button').forEach(function(x){x.classList.toggle('on',x===b)});
+  document.querySelectorAll('#palette button').forEach(function(x){x.classList.toggle('on',x===b)});
+  document.body.classList.toggle('mono',b.dataset.pal==='mono');
+ });
+});
+document.getElementById('sat').addEventListener('input',function(e){
+ document.body.style.setProperty('--sat',(e.target.value/100).toString());
+});
+document.querySelectorAll('#modes button').forEach(function(b){
+ b.addEventListener('click',function(){
+  document.querySelectorAll('#modes button').forEach(function(x){x.classList.toggle('on',x===b)});
   document.querySelectorAll('.mode').forEach(function(s){s.classList.toggle('active',s.id==='mode-'+b.dataset.mode)});
   try{history.replaceState(null,'','#'+b.dataset.mode)}catch(e){}
  });
 });
-var h=location.hash.slice(1);var t=document.querySelector('.toggle button[data-mode="'+h+'"]');if(t)t.click();
+var h=location.hash.slice(1);var t=document.querySelector('#modes button[data-mode="'+h+'"]');if(t)t.click();
 """
 
 
@@ -162,35 +204,37 @@ def render(cfg, schedules, source=""):
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     total = sum(t.minutes for t in cfg.seq_topics)
     default = next((s for s in schedules if s.mode == "flexible"), schedules[0])
+    body_cls = "mono" if cfg.style.get("mono") else ""
     parts = [f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
              f'<meta name="viewport" content="width=device-width,initial-scale=1">'
-             f'<title>{_e(cfg.title)}</title><style>{CSS}</style></head><body>']
+             f'<title>{_e(cfg.title)}</title><style>{CSS}</style></head>'
+             f'<body class="{body_cls}" style="--sat:{float(cfg.style.get("saturation", 0.6)):g}">']
     parts.append(f'<h1>{_e(cfg.title)}</h1>')
     parts.append(f'<p class="sub">{len(cfg.sequence)} topics, {_hours(total)} h of content; '
                  f'{cfg.days} days, {fmt_hhmm(cfg.day_start)}&ndash;{fmt_hhmm(cfg.day_end)}; '
                  f'grid step {cfg.resolution} min.</p>')
-    parts.append('<div class="toggle">')
+    parts.append('<div class="controls"><div class="toggle" id="modes">')
     for s in schedules:
         on = " on" if s is default else ""
         flag = " &#9888;" if s.overflow or any(p[0] == "error" for p in s.problems) else ""
-        parts.append(f'<button class="{on.strip()}" data-mode="{s.mode}">{_e(s.title)} <small>({s.badness:g}){flag}</small></button>')
+        parts.append(f'<button class="{on.strip()}" data-mode="{s.mode}">{_e(s.title)}{flag}</button>')
     parts.append('</div>')
+    mono = bool(cfg.style.get("mono"))
+    sat = int(round(100 * float(cfg.style.get("saturation", 0.6))))
+    parts.append('<div class="toggle" id="palette">'
+                 f'<button data-pal="color" class="{"" if mono else "on"}">Color</button>'
+                 f'<button data-pal="mono" class="{"on" if mono else ""}">Black &amp; white</button></div>')
+    parts.append(f'<label class="sat">Saturation <input type="range" id="sat" min="0" max="100" value="{sat}"></label></div>')
     parts.append('<div class="legend">')
     for k, v in cfg.instructors.items():
-        parts.append(f'<span><i style="background:{_e(v.get("color", "#999"))}"></i>{_e(v.get("name", k))}</span>')
-    parts.append('<span><i style="background:#ececec;border:1px solid #bbb"></i>Break</span></div>')
+        fill, _, cls = block_fill(cfg, (k,))
+        parts.append(f'<span><i class="{cls}" style="background:{fill}"></i>{_e(v.get("name", k))}</span>')
+    if len(cfg.instructors) > 1:
+        fill, _, cls = block_fill(cfg, tuple(cfg.instructors))
+        parts.append(f'<span><i class="{cls}" style="background:{fill}"></i>{"Both" if len(cfg.instructors) == 2 else "All"}</span>')
+    parts.append('<span><i class="brkswatch"></i>Break</span></div>')
     for s in schedules:
         parts.append(_section(cfg, s, s is default))
-    parts.append('<h3>Sequence</h3><table class="topics"><tr><th>#</th><th>id</th><th>topic</th><th>hours</th><th>instructor</th><th>cumulative h</th></tr>')
-    acc = 0
-    for n, t in enumerate(cfg.seq_topics, 1):
-        acc += t.minutes
-        ins = cfg.instructors.get(t.instructor, {}).get("name", t.instructor)
-        parts.append(f'<tr><td class="n">{n}</td><td>{_e(t.id)}</td><td>{_e(t.name)}</td><td class="n">{_hours(t.minutes)}</td>'
-                     f'<td>{_e(ins)}</td><td class="n">{_hours(acc)}</td></tr>')
-    parts.append('</table>')
-    if cfg.warnings:
-        parts.append('<h3>Config warnings</h3><ul>' + "".join(f'<li>{_e(w)}</li>' for w in cfg.warnings) + '</ul>')
     parts.append(f'<footer>Generated {stamp} by <code>python3 -m syllabus build</code>{" from " + _e(source) if source else ""}.</footer>')
     parts.append(f'<script>{JS}</script></body></html>')
     return "".join(parts)

@@ -23,19 +23,27 @@ def pump(t=0.6):
 def send(s): os.write(fd, s); pump(0.8)
 pump(3)
 DOWN=b"\x1bOB"; RIGHT=b"\x1bOC"
+UP=b"\x1bOA"
 send(DOWN); send(b"\r")            # Topics
 send(RIGHT); send(b"e"); send(b"\x1bOF"); send(b"!"); send(b"\r")   # edit name of row 1 (End, append "!")
+send(UP); send(RIGHT); send(RIGHT); send(RIGHT); send(b" ")   # row 1, column B: toggle off
 send(b"\x14")                      # Ctrl-T save
 send(b"b")
 send(DOWN); send(b"\r")            # Sequence
 send(b"]"); send(b"\x14"); send(b"b")   # move T1 down, save
-send(DOWN); send(DOWN); send(b"\r")   # Build HTML (cursor at sequence idx2 -> +2 = build)
+send(UP); send(UP); send(b"\r")    # Day settings
+send(b"n"); send(b"\x14"); send(b"b")   # add instructor C, save
+send(DOWN); send(DOWN); send(DOWN); send(DOWN); send(b"\r")   # Results
+send(b"\x1b[6~"); send(b"b")
+send(DOWN); send(b"\r")            # Build HTML
 send(b"\x18")                       # Ctrl-X
 pump(1)
 os.waitpid(pid,0)
 print(open(os.path.join(d,"topics.csv")).read())
 print(open(os.path.join(d,"sequence.csv")).read().split())
-print(os.listdir(os.path.join(d,".backups")), os.path.exists(out))
+import json
+print(json.load(open(os.path.join(d,"day.json")))["instructors"])
+print(sorted(os.listdir(os.path.join(d,".backups"))), os.path.exists(out))
 txt = buf.decode("utf-8","replace")
 import re
-print("Wrote" in txt, "Saved" in txt, "Config OK" in txt)
+print("Wrote" in txt, "Saved" in txt, "Config OK" in txt, "Sequence" in txt, "Traceback" in txt)

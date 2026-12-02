@@ -2,18 +2,46 @@
   "title": "Two-day class",
   "resolution_min": 15,
   "days": 2,
-  "day_labels": ["Day 1", "Day 2"],
+  "day_labels": [
+    "Day 1",
+    "Day 2"
+  ],
   "day_start": "08:00",
   "day_end": "16:00",
   "breaks": [
-    {"name": "Break", "start": "09:30", "minutes": 15, "kind": "short"},
-    {"name": "Lunch", "start": "11:15", "minutes": 90, "kind": "lunch"},
-    {"name": "Break", "start": "14:15", "minutes": 15, "kind": "short"}
+    {
+      "name": "Break",
+      "start": "09:30",
+      "minutes": 15,
+      "kind": "short"
+    },
+    {
+      "name": "Lunch",
+      "start": "11:15",
+      "minutes": 90,
+      "kind": "lunch"
+    },
+    {
+      "name": "Break",
+      "start": "14:15",
+      "minutes": 15,
+      "kind": "short"
+    }
   ],
   "instructors": {
-    "A": {"name": "Instructor A", "color": "#4C78A8"},
-    "B": {"name": "Instructor B", "color": "#E45756"},
-    "both": {"name": "Both", "color": "#72B7B2"}
+    "A": {
+      "name": "Instructor A",
+      "color": "#0072B2"
+    },
+    "B": {
+      "name": "Instructor B",
+      "color": "#E69F00"
+    }
+  },
+  "team_color": "#009E73",
+  "style": {
+    "saturation": 0.6,
+    "mono": false
   },
   "flex": {
     "short_break_shift_min": 15,

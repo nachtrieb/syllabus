@@ -13,8 +13,11 @@ instructor). Python 3 standard library only.
 
 - `day.json`: title, `resolution_min`, days and labels, `day_start`/`day_end`,
   `breaks` (name, start, minutes, kind `short`|`lunch`), `instructors`
-  (key -> name, color; must include `both`), `flex` limits, badness `weights`.
-- `topics.csv`: `id,name,hours,instructor` (instructor key or `both`).
+  (key -> name, color), `team_color` (topics every instructor teaches),
+  `style` (`saturation` 0-1, `mono` true for black and white), `flex` limits,
+  badness `weights`. Default colors are the Okabe-Ito color-blind-safe palette.
+- `topics.csv`: `id,name,hours,instructors` with instructor keys joined by `;`
+  (e.g. `A;B`). In the editor each instructor is a toggle column.
 - `sequence.csv`: `topic_id`, one row per topic in teaching order.
 - `timetable.csv` (optional): `day,start,end,what` with `what` a topic id,
   `BREAK` or `LUNCH`. Enables the strict-timetable mode. If a day has any
@@ -22,6 +25,14 @@ instructor). Python 3 standard library only.
   See `config/timetable.example.csv`.
 
 Durations, times and shift limits must be multiples of `resolution_min`.
+
+## The page
+
+Blocks are colored by who teaches: one instructor -> their color; every
+instructor -> `team_color`; any other group -> stripes of the members' colors.
+Controls at the top: mode, Color / Black & white (patterns per instructor),
+and a saturation slider. Badness, checks and the sequence are in the editor's
+Results screen and in `python3 -m syllabus check`, not on the page.
 
 ## Modes (toggle at the top of the page)
 

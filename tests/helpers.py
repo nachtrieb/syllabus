@@ -24,7 +24,7 @@ def make_config(topics=None, sequence=None, day_overrides=None, timetable=None):
             json.dump(day, f)
     if topics is not None:
         with open(os.path.join(d, "topics.csv"), "w") as f:
-            f.write("id,name,hours,instructor\n")
+            f.write("id,name,hours,instructors\n")
             for t in topics:
                 f.write(",".join(str(x) for x in t) + "\n")
         if sequence is None:

@@ -2,7 +2,7 @@
 
 Files:
   day.json       day times, breaks, instructors, flexibility limits, badness weights
-  topics.csv     id,name,hours,instructor      (instructor: an instructor key or "both")
+  topics.csv     id,name,hours,instructors     (instructors: keys joined by ';', e.g. A;B)
   sequence.csv   topic_id                      (one row per topic, in teaching order)
   timetable.csv  day,start,end,what            (optional; strict-timetable mode;
                                                 what = topic id, BREAK or LUNCH)
@@ -31,6 +31,30 @@ DEFAULT_WEIGHTS = {
     "shift_per_15min": 1.0,
     "resize_per_15min": 1.5,
 }
+
+
+DEFAULT_STYLE = {"saturation": 0.6, "mono": False}
+
+# Okabe-Ito colour-blind-safe palette, in the order new instructors get them.
+PALETTE = ["#0072B2", "#E69F00", "#56B4E9", "#D55E00", "#CC79A7", "#F0E442", "#000000"]
+TEAM_COLOR = "#009E73"
+
+
+def parse_instructors(text, known):
+    """'A;B' -> ('A', 'B') in day.json order; 'both' or 'all' -> every instructor."""
+    text = (text or "").strip()
+    if text.lower() in ("both", "all"):
+        return tuple(known)
+    keys = [k.strip() for k in text.replace(",", ";").replace("+", ";").split(";") if k.strip()]
+    order = list(known)
+    return tuple(sorted(set(keys), key=lambda k: (order.index(k) if k in order else len(order), k)))
+
+
+def suggest_color(used):
+    for c in PALETTE:
+        if c.lower() not in {u.lower() for u in used}:
+            return c
+    return "#999999"
 
 
 class ConfigError(Exception):
@@ -84,7 +108,7 @@ class Topic:
     id: str
     name: str
     minutes: int
-    instructor: str
+    instructors: tuple  # instructor keys, in day.json order
 
 
 @dataclass
@@ -105,7 +129,9 @@ class Config:
     day_start: int
     day_end: int
     breaks: list
-    instructors: dict  # key -> {"name", "color"}; includes "both"
+    instructors: dict  # key -> {"name", "color"}, in day.json order
+    team_color: str  # color when every instructor teaches the topic
+    style: dict  # {"saturation": 0..1, "mono": bool}
     flex: dict
     weights: dict
     topics: dict  # id -> Topic
@@ -205,11 +231,12 @@ def load(config_dir):
             need_multiple(flex[k], f"day.json flex.{k}")
     weights = dict(DEFAULT_WEIGHTS, **day.get("weights", {}))
 
-    instructors = day.get("instructors", {})
-    if "both" not in instructors:
-        errors.append("day.json: instructors must include a 'both' entry (color for co-taught topics)")
-    if len([k for k in instructors if k != "both"]) < 1:
+    instructors = dict(day.get("instructors", {}))
+    legacy_both = instructors.pop("both", None)  # pre-v2 files: a 'both' entry held the team color
+    team_color = day.get("team_color") or (legacy_both or {}).get("color") or "#009E73"
+    if not instructors:
         errors.append("day.json: define at least one instructor")
+    style = dict(DEFAULT_STYLE, **day.get("style", {}))
 
     # topics
     topics = {}
@@ -230,9 +257,12 @@ def load(config_dir):
             if mins <= 0:
                 errors.append(f"{where}: hours must be positive")
             need_multiple(mins, f"{where} ({tid})")
-            ins = r.get("instructor", "")
-            if ins not in instructors:
-                errors.append(f"{where}: instructor {ins!r} not in day.json instructors {sorted(instructors)}")
+            ins = parse_instructors(r.get("instructors", r.get("instructor", "")), instructors)
+            bad = [k for k in ins if k not in instructors]
+            if bad:
+                errors.append(f"{where}: instructor(s) {', '.join(bad)} not in day.json instructors {list(instructors)}")
+            if not ins:
+                errors.append(f"{where}: no instructor given")
             topics[tid] = Topic(tid, r.get("name", tid) or tid, mins, ins)
     except OSError as e:
         errors.append(f"topics.csv: {e}")
@@ -289,6 +319,6 @@ def load(config_dir):
         title=day.get("title", "Syllabus"),
         resolution=res, days=ndays, day_labels=labels,
         day_start=day_start, day_end=day_end, breaks=breaks,
-        instructors=instructors, flex=flex, weights=weights,
+        instructors=instructors, team_color=team_color, style=style, flex=flex, weights=weights,
         topics=topics, sequence=sequence, timetable=timetable, warnings=warnings,
     )

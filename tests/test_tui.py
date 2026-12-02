@@ -20,9 +20,52 @@ class TestTuiHelpers(unittest.TestCase):
     def test_table_roundtrip(self):
         d = make_config()
         cols, rows = tui.read_table(os.path.join(d, "topics.csv"), tui.TABLES["topics.csv"])
-        self.assertEqual(cols, ["id", "name", "hours", "instructor"])
+        self.assertEqual(cols, ["id", "name", "hours", "instructors"])
         with open(os.path.join(d, "topics.csv"), encoding="utf-8") as f:
             self.assertEqual(tui.table_text(cols, rows), f.read())
+
+    def test_topics_view_roundtrip(self):
+        d = make_config()
+        path = os.path.join(d, "topics.csv")
+        cols, rows = tui.read_table(path, tui.TABLES["topics.csv"])
+        vcols, vrows = tui.topics_to_view(cols, rows, ["A", "B"])
+        self.assertEqual(vcols, ["id", "name", "hours", "A", "B"])
+        self.assertEqual(vrows[0].values[3:], ["x", "x"])  # Introduction: both
+        self.assertEqual(vrows[1].values[3:], ["x", ""])   # Foundations: A
+        vrows[1].values[4] = "x"
+        ocols, orows = tui.topics_from_view(vcols, vrows, ["A", "B"])
+        self.assertEqual(ocols, ["id", "name", "hours", "instructors"])
+        self.assertEqual(orows[1].values[3], "A;B")
+        self.assertEqual(orows[2].values[3], "B")
+
+    def test_add_instructor(self):
+        data = {"instructors": {"A": {"name": "a", "color": "#0072B2"}, "B": {"name": "b", "color": "#E69F00"},
+                                "both": {"name": "Both", "color": "#123456"}}}
+        key = tui.add_instructor(data)
+        self.assertEqual(key, "C")
+        self.assertNotIn("both", data["instructors"])
+        self.assertEqual(data["team_color"], "#123456")
+        self.assertEqual(data["instructors"]["C"], {"name": "Instructor C", "color": "#56B4E9"})
+        with self.assertRaises(ValueError):
+            tui.add_instructor(data, "A")
+
+    def test_wrap_status(self):
+        text = "a move | Enter next line | e edit | n new | x delete | Ctrl-T save | Ctrl-X quit"
+        lines = tui.wrap_status(text, 30)
+        self.assertTrue(all(len(line) + 2 <= 30 for line in lines))
+        self.assertEqual(" | ".join(lines), text)
+
+    def test_read_key_without_get_wch(self):
+        """Some macOS Pythons have curses without get_wch: R.'s crash on 2026-12-02."""
+        class Win:
+            def __init__(self, keys):
+                self.keys = list(keys)
+
+            def getch(self):
+                return self.keys.pop(0)
+        self.assertEqual(tui.read_key(Win([ord("a")])), "a")
+        self.assertEqual(tui.read_key(Win(list("é".encode())) ), "é")
+        self.assertEqual(tui.read_key(Win([260])), 260)
 
     def test_missing_timetable_is_empty(self):
         cols, rows = tui.read_table(os.path.join(tempfile.mkdtemp(), "timetable.csv"), tui.TABLES["timetable.csv"])

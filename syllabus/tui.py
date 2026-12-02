@@ -11,6 +11,7 @@ Picker screen (pick a file or an action)
 Table screen (topics.csv, sequence.csv, timetable.csv)
   Up/Down Left/Right  move           Enter   next line
   e         edit the cell (Left/Right, Home/End, Backspace, Delete; Enter keeps, Esc cancels)
+  Space     toggle an instructor column (topics; e does the same there)
   n         new row below            x       delete row (asks y/n)
   [ / ]     move row up / down
   Ctrl-T    save and stay            b       back to picker
@@ -19,13 +20,19 @@ Table screen (topics.csv, sequence.csv, timetable.csv)
 Form screen (day.json: every scalar setting, one per line)
   Up/Down   move                     Enter   next line
   e         edit the value
+  n         add an instructor (suggests the next colour-blind-safe colour)
+  x         remove the instructor under the cursor (asks y/n)
   Ctrl-T    save and stay            b       back to picker
+  Ctrl-X    quit
+
+Results screen (badness, checks and the sequence for every mode)
+  Up/Down PgUp/PgDn  scroll          b       back to picker
   Ctrl-X    quit
 
 Edited values show green until saved. Leaving with unsaved edits asks y/n.
 Saving keeps a timestamped UTC backup in <config>/.backups/, writes a temp file
 and replaces the original; then the whole config is re-checked.
-Structural changes to day.json (adding a break, an instructor) are made in a text editor.
+Adding or removing breaks in day.json is done in a text editor.
 """
 import csv
 import io
@@ -45,7 +52,7 @@ ESC = 27
 QUIT = "quit"
 
 TABLES = {
-    "topics.csv": ["id", "name", "hours", "instructor"],
+    "topics.csv": ["id", "name", "hours", "instructors"],
     "sequence.csv": ["topic_id"],
     "timetable.csv": ["day", "start", "end", "what"],
 }
@@ -107,11 +114,33 @@ def draw_title(win, title, fname):
     safe_addstr(win, 0, 0, f" {title}  [{fname}]".ljust(w), cp(C_HEADER) | curses.A_BOLD)
 
 
+def wrap_status(text, width):
+    """Split 'a | b | c' into lines no wider than width, breaking only between items."""
+    lines, cur = [], ""
+    for item in text.split(" | "):
+        cand = item if not cur else cur + " | " + item
+        if cur and len(cand) + 2 > width:
+            lines.append(cur)
+            cur = item
+        else:
+            cur = cand
+    lines.append(cur)
+    return lines
+
+
+def status_height(win, text):
+    return len(wrap_status(text, win.getmaxyx()[1])) + 1  # +1 for the message line
+
+
 def draw_status(win, text, msg=""):
+    """Status bar at the bottom, word-wrapped; message line above it."""
     h, w = win.getmaxyx()
+    lines = wrap_status(text, w)
+    y0 = h - len(lines)
     if msg:
-        safe_addstr(win, h - 2, 0, (" " + msg)[:w].ljust(w), cp(C_PRIOR))
-    safe_addstr(win, h - 1, 0, ("  " + text).ljust(w), cp(C_STATUS))
+        safe_addstr(win, y0 - 1, 0, (" " + msg)[:w].ljust(w), cp(C_PRIOR))
+    for i, line in enumerate(lines):
+        safe_addstr(win, y0 + i, 0, ("  " + line).ljust(w), cp(C_STATUS))
 
 
 def confirm(win, question):
@@ -138,6 +167,21 @@ def confirm(win, question):
             return False
 
 
+def read_key(win):
+    """Like get_wch, but also works where curses was built without wide-char support
+    (e.g. some pyenv builds on macOS): falls back to getch and decodes UTF-8 by hand."""
+    if hasattr(win, "get_wch"):
+        return win.get_wch()
+    k = win.getch()
+    if k < 0 or k > 255:
+        return k  # special key (KEY_LEFT etc.)
+    if k < 0x80:
+        return chr(k)
+    n = 1 if k >> 5 == 0b110 else 2 if k >> 4 == 0b1110 else 3 if k >> 3 == 0b11110 else 0
+    data = bytes([k] + [win.getch() & 0xFF for _ in range(n)])
+    return data.decode("utf-8", "replace")
+
+
 def edit_line(win, y, x, width, initial):
     """Edit text in place. Returns the new text (Enter) or None (Esc)."""
     buf, pos, off = list(initial), len(initial), 0
@@ -156,7 +200,7 @@ def edit_line(win, y, x, width, initial):
                 win.move(y, x + pos - off)
             except curses.error:
                 pass
-            k = win.get_wch()
+            k = read_key(win)
             if k in ("\n", "\r") or k == curses.KEY_ENTER:
                 return "".join(buf)
             if k == "\x1b":
@@ -196,11 +240,15 @@ def check_config(config_dir):
 
 # ---------------------------------------------------------------- table screen
 
+TOGGLE_ON = "x"
+
+
 class Row:
-    def __init__(self, values, orig):
+    def __init__(self, values, orig, extra=()):
         self.values = list(values)
         self.orig = list(orig) if orig is not None else None
         self.moved = False
+        self.extra = list(extra)  # topics: instructor keys not defined in day.json
 
     def dirty(self, i):
         return self.orig is None or self.moved or self.orig[i] != self.values[i]
@@ -231,11 +279,55 @@ def table_text(cols, rows):
     return s.getvalue()
 
 
+def instructor_keys(config_dir):
+    try:
+        with open(os.path.join(config_dir, "day.json"), encoding="utf-8") as f:
+            ins = json.load(f).get("instructors", {})
+        return [k for k in ins if k != "both"]
+    except (OSError, ValueError):
+        return []
+
+
+def topics_to_view(cols, rows, keys):
+    """Storage (id,name,hours,instructors) -> view (id,name,hours,<one toggle column per instructor>)."""
+    src = "instructors" if "instructors" in cols else ("instructor" if "instructor" in cols else None)
+    base = [c for c in cols if c not in ("instructors", "instructor")]
+    out = []
+    for r in rows:
+        d = dict(zip(cols, r.values))
+        have = cfgmod.parse_instructors(d.get(src, "") if src else "", keys)
+        vals = [d.get(c, "") for c in base] + [TOGGLE_ON if k in have else "" for k in keys]
+        out.append(Row(vals, vals, extra=[k for k in have if k not in keys]))
+    return base + list(keys), out
+
+
+def topics_from_view(view_cols, rows, keys):
+    base = view_cols[: len(view_cols) - len(keys)]
+    cols = base + ["instructors"]
+    out = []
+    for r in rows:
+        on = [k for k, v in zip(keys, r.values[len(base):]) if v == TOGGLE_ON] + r.extra
+        out.append(Row(r.values[: len(base)] + [";".join(on)], None))
+    return cols, out
+
+
+def capacity_minutes(config_dir):
+    """Nominal teaching minutes over all days, or None if day.json does not load."""
+    try:
+        with open(os.path.join(config_dir, "day.json"), encoding="utf-8") as f:
+            day = json.load(f)
+        length = cfgmod.parse_hhmm(day["day_end"]) - cfgmod.parse_hhmm(day["day_start"])
+        brk = sum(int(b["minutes"]) for b in day.get("breaks", []))
+        return day.get("days", 2) * (length - brk)
+    except Exception:
+        return None
+
+
 def table_info(config_dir, fname, rows, cols):
     """Read-only helper column: topic names, hours, cumulative hours."""
     try:
-        _, trows = read_table(os.path.join(config_dir, "topics.csv"), TABLES["topics.csv"])
-        topics = {r.values[0]: r.values for r in trows}
+        tcols, trows = read_table(os.path.join(config_dir, "topics.csv"), TABLES["topics.csv"])
+        topics = {r.values[0]: dict(zip(tcols, r.values)) for r in trows}
     except Exception:
         topics = {}
     out, acc = [], 0.0
@@ -246,16 +338,32 @@ def table_info(config_dir, fname, rows, cols):
                 out.append("?? unknown topic")
                 continue
             try:
-                acc += float(t[2])
+                acc += float(t.get("hours", 0))
             except ValueError:
                 pass
-            out.append(f"{t[1]}  ({t[2]} h, {t[3]})  cum {acc:g} h")
+            who = t.get("instructors", t.get("instructor", ""))
+            out.append(f"{t.get('name', '')}  ({t.get('hours', '')} h, {who})  cum {acc:g} h")
         elif fname == "timetable.csv" and "what" in cols:
             what = r.values[cols.index("what")]
-            out.append(topics[what][1] if what in topics else "")
+            out.append(topics[what].get("name", "") if what in topics else "")
         elif fname == "topics.csv":
-            out.append("")
+            out.append(("?? unknown instructor " + ",".join(r.extra)) if r.extra else
+                       ("?? no instructor" if not any(v == TOGGLE_ON for v in r.values[3:]) else ""))
     return out
+
+
+def topics_total_line(rows, config_dir):
+    total = 0.0
+    for r in rows:
+        try:
+            total += float(r.values[2])
+        except (ValueError, IndexError):
+            pass
+    cap = capacity_minutes(config_dir)
+    text = f"{len(rows)} topics, {total:g} h total"
+    if cap:
+        text += f"; room for {cap / 60:g} h at nominal breaks"
+    return text
 
 
 def table_screen(stdscr, config_dir, fname):
@@ -264,9 +372,16 @@ def table_screen(stdscr, config_dir, fname):
     init_colors()
     path = os.path.join(config_dir, fname)
     cols, rows = read_table(path, TABLES[fname])
+    keys = []
+    if fname == "topics.csv":
+        keys = instructor_keys(config_dir)
+        cols, rows = topics_to_view(cols, rows, keys)
+    ntoggle = len(keys)
+    first_toggle = len(cols) - ntoggle
     struct_dirty = False
     cy, cx, top, msg = 0, 0, 0, ""
-    status = "↑↓←→ move | Enter next line | e edit | n new | x delete | [ ] move row | Ctrl-T save | b back | Ctrl-X quit"
+    status = ("↑↓←→ move | Enter next line | e edit" + (" | Space toggle instructor" if ntoggle else "")
+              + " | n new | x delete | [ ] move row | Ctrl-T save | b back | Ctrl-X quit")
 
     def dirty():
         return struct_dirty or any(r.dirty(i) for r in rows for i in range(len(cols)))
@@ -276,16 +391,17 @@ def table_screen(stdscr, config_dir, fname):
         h, w = stdscr.getmaxyx()
         draw_title(stdscr, "Syllabus: " + fname.split(".")[0], fname)
         widths = [max([len(c)] + [len(r.values[i]) for r in rows]) + 2 for i, c in enumerate(cols)]
-        widths = [min(max(wd, 6), 32) for wd in widths]
+        widths = [min(max(wd, 6), 32) if i < first_toggle else max(len(cols[i]) + 2, 4) for i, wd in enumerate(widths)]
+        count = topics_total_line(rows, config_dir) if fname == "topics.csv" else f"{len(rows)} rows"
+        safe_addstr(stdscr, 1, 0, " " + count, cp(C_PRIOR))
         x = 5
-        safe_addstr(stdscr, 1, 0, f"{len(rows):>3} ", cp(C_PRIOR))
         for i, c in enumerate(cols):
-            safe_addstr(stdscr, 1, x, c, cp(C_PRIOR) | curses.A_BOLD)
+            safe_addstr(stdscr, 2, x, c, cp(C_PRIOR) | curses.A_BOLD)
             x += widths[i]
         info_x = x + 1
-        safe_addstr(stdscr, 1, info_x, "(info)" if fname != "topics.csv" else "", cp(C_PRIOR))
-        safe_addstr(stdscr, 2, 0, "─" * w, cp(C_PRIOR))
-        body_h = max(1, h - 5)
+        safe_addstr(stdscr, 3, 0, "─" * w, cp(C_PRIOR))
+        y0 = 4
+        body_h = max(1, h - y0 - status_height(stdscr, status))
         if rows:
             cy = max(0, min(cy, len(rows) - 1))
         if cy < top:
@@ -297,11 +413,13 @@ def table_screen(stdscr, config_dir, fname):
             ri = top + k
             if ri >= len(rows):
                 break
-            y, r = 3 + k, rows[ri]
+            y, r = y0 + k, rows[ri]
             safe_addstr(stdscr, y, 0, f"{ri + 1:>3} ", cp(C_LABEL) | (curses.A_BOLD if ri == cy else 0))
             x = 5
             for i in range(len(cols)):
                 v = r.values[i][: widths[i] - 1]
+                if i >= first_toggle:
+                    v = (" ■" if v == TOGGLE_ON else " ·")
                 if ri == cy and i == cx:
                     attr = cp(C_FOCUS)
                 elif r.dirty(i):
@@ -310,11 +428,11 @@ def table_screen(stdscr, config_dir, fname):
                     attr = cp(C_FIELD)
                 safe_addstr(stdscr, y, x, v.ljust(widths[i] - 1), attr)
                 x += widths[i]
-            if ri < len(info):
+            if ri < len(info) and info[ri]:
                 warn = info[ri].startswith("??")
                 safe_addstr(stdscr, y, info_x, info[ri], cp(C_PRIOR) if warn else cp(C_CAT))
         if not rows:
-            safe_addstr(stdscr, 3, 5, "(empty: press n to add a row)", cp(C_DIM) | curses.A_BOLD)
+            safe_addstr(stdscr, y0, 5, "(empty: press n to add a row)", cp(C_DIM) | curses.A_BOLD)
         draw_status(stdscr, status, msg)
         stdscr.refresh()
         msg = ""
@@ -331,9 +449,11 @@ def table_screen(stdscr, config_dir, fname):
             cy = max(0, cy - body_h)
         elif k == curses.KEY_NPAGE:
             cy = min(max(0, len(rows) - 1), cy + body_h)
+        elif k in (ord("e"), ord(" ")) and rows and cx >= first_toggle:
+            rows[cy].values[cx] = "" if rows[cy].values[cx] == TOGGLE_ON else TOGGLE_ON
         elif k == ord("e") and rows:
             xx = 5 + sum(widths[:cx])
-            new = edit_line(stdscr, 3 + cy - top, xx, max(widths[cx] - 1, 20), rows[cy].values[cx])
+            new = edit_line(stdscr, y0 + cy - top, xx, max(widths[cx] - 1, 20), rows[cy].values[cx])
             if new is not None:
                 rows[cy].values[cx] = new.strip()
         elif k == ord("n"):
@@ -342,7 +462,7 @@ def table_screen(stdscr, config_dir, fname):
             cy, cx = at, 0
             struct_dirty = True
         elif k == ord("x") and rows:
-            if confirm(stdscr, f"Delete row {cy + 1} ({', '.join(rows[cy].values)})?"):
+            if confirm(stdscr, f"Delete row {cy + 1} ({', '.join(v for v in rows[cy].values[:first_toggle] if v)})?"):
                 del rows[cy]
                 struct_dirty = True
         elif k in (ord("["), ord("]")) and rows:
@@ -353,7 +473,8 @@ def table_screen(stdscr, config_dir, fname):
                 cy = j
                 struct_dirty = True
         elif k == CTRL_T:
-            bak = safe_write(path, table_text(cols, rows))
+            out_cols, out_rows = (topics_from_view(cols, rows, keys) if fname == "topics.csv" else (cols, rows))
+            bak = safe_write(path, table_text(out_cols, out_rows))
             for r in rows:
                 r.orig, r.moved = list(r.values), False
             struct_dirty = False
@@ -364,8 +485,6 @@ def table_screen(stdscr, config_dir, fname):
         elif k == CTRL_X:
             if not dirty() or confirm(stdscr, "Unsaved changes. Discard them and quit?"):
                 return QUIT
-        elif k == curses.KEY_RESIZE:
-            pass
 
 
 # ---------------------------------------------------------------- form screen (day.json)
@@ -383,9 +502,13 @@ def flatten(obj, prefix=""):
     return out
 
 
-def set_path(obj, path, value):
+def _parts(path):
     import re
-    parts = re.findall(r"[^.\[\]]+|\[\d+\]", path)
+    return re.findall(r"[^.\[\]]+|\[\d+\]", path)
+
+
+def set_path(obj, path, value):
+    parts = _parts(path)
     cur = obj
     for p in parts[:-1]:
         cur = cur[int(p[1:-1])] if p.startswith("[") else cur[p]
@@ -411,6 +534,36 @@ def convert(text, like):
     return text
 
 
+def show(v):
+    return str(v).lower() if isinstance(v, bool) else str(v)
+
+
+def add_instructor(data, key=None):
+    """Add an instructor to day.json data with a suggested colour. Returns the key."""
+    ins = data.setdefault("instructors", {})
+    legacy = ins.pop("both", None)
+    if legacy and "team_color" not in data:
+        data["team_color"] = legacy.get("color", cfgmod.TEAM_COLOR)
+    if not key:
+        key = next(chr(c) for c in range(ord("A"), ord("Z") + 1) if chr(c) not in ins)
+    if key in ins:
+        raise ValueError(f"instructor {key} already exists")
+    used = [v.get("color", "") for v in ins.values()] + [data.get("team_color", cfgmod.TEAM_COLOR)]
+    ins[key] = {"name": f"Instructor {key}", "color": cfgmod.suggest_color(used)}
+    return key
+
+
+def topics_using(config_dir, key):
+    try:
+        cols, rows = read_table(os.path.join(config_dir, "topics.csv"), TABLES["topics.csv"])
+    except OSError:
+        return []
+    keys = instructor_keys(config_dir)
+    _, view = topics_to_view(cols, rows, keys)
+    i = keys.index(key) + 3 if key in keys else None
+    return [r.values[0] for r in view if i is not None and r.values[i] == TOGGLE_ON]
+
+
 def form_screen(stdscr, config_dir):
     clear_iexten()
     curses.curs_set(0)
@@ -418,23 +571,23 @@ def form_screen(stdscr, config_dir):
     path = os.path.join(config_dir, "day.json")
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
-    fields = flatten(data)
-    values = [str(v).lower() if isinstance(v, bool) else str(v) for _, v in fields]
-    saved = list(values)
+    saved = {p: show(v) for p, v in flatten(data)}
     cy, top, msg = 0, 0, ""
-    status = "↑↓ move | Enter next line | e edit | Ctrl-T save | b back | Ctrl-X quit"
-    lw = min(40, max(len(p) for p, _ in fields) + 2)
+    status = "↑↓ move | Enter next line | e edit | n add instructor | x remove instructor | Ctrl-T save | b back | Ctrl-X quit"
 
     def dirty():
-        return values != saved
+        return {p: show(v) for p, v in flatten(data)} != saved
 
     while True:
+        fields = flatten(data)
+        lw = min(40, max(len(p) for p, _ in fields) + 2)
+        cy = max(0, min(cy, len(fields) - 1))
         stdscr.erase()
         h, w = stdscr.getmaxyx()
         draw_title(stdscr, "Syllabus: day settings", "day.json")
-        safe_addstr(stdscr, 1, 0, f"{len(fields)} settings", cp(C_PRIOR))
+        safe_addstr(stdscr, 1, 0, f" {len(fields)} settings, {len([k for k in data.get('instructors', {}) if k != 'both'])} instructors", cp(C_PRIOR))
         safe_addstr(stdscr, 2, 0, "─" * w, cp(C_PRIOR))
-        body_h = max(1, h - 5)
+        body_h = max(1, h - 3 - status_height(stdscr, status))
         if cy < top:
             top = cy
         if cy >= top + body_h:
@@ -444,12 +597,11 @@ def form_screen(stdscr, config_dir):
             if i >= len(fields):
                 break
             y = 3 + k
-            p = fields[i][0]
-            head = p.split(".")[0].split("[")[0]
+            p, v = fields[i]
             safe_addstr(stdscr, y, 1, p, (cp(C_CAT) if "." in p or "[" in p else cp(C_LABEL)) | (curses.A_BOLD if i == cy else 0))
-            attr = cp(C_FOCUS) if i == cy else (cp(C_CHANGED) | curses.A_BOLD if values[i] != saved[i] else cp(C_FIELD))
-            safe_addstr(stdscr, y, lw + 1, values[i].ljust(16), attr)
-            del head
+            changed = saved.get(p) != show(v)
+            attr = cp(C_FOCUS) if i == cy else (cp(C_CHANGED) | curses.A_BOLD if changed else cp(C_FIELD))
+            safe_addstr(stdscr, y, lw + 1, show(v).ljust(16), attr)
         draw_status(stdscr, status, msg)
         stdscr.refresh()
         msg = ""
@@ -463,18 +615,36 @@ def form_screen(stdscr, config_dir):
         elif k == curses.KEY_NPAGE:
             cy = min(len(fields) - 1, cy + body_h)
         elif k == ord("e"):
-            new = edit_line(stdscr, 3 + cy - top, lw + 1, max(16, w - lw - 3), values[cy])
+            p, v = fields[cy]
+            new = edit_line(stdscr, 3 + cy - top, lw + 1, max(16, w - lw - 3), show(v))
             if new is not None:
                 try:
-                    convert(new.strip(), fields[cy][1])
-                    values[cy] = new.strip()
+                    set_path(data, p, convert(new.strip(), v))
                 except ValueError as e:
-                    msg = f"Not changed: {fields[cy][0]}: {e}"
+                    msg = f"Not changed: {p}: {e}"
+        elif k == ord("n"):
+            try:
+                key = add_instructor(data)
+            except (ValueError, StopIteration) as e:
+                msg = f"Could not add an instructor: {e}"
+            else:
+                names = [q for q, _ in flatten(data)]
+                cy = names.index(f"instructors.{key}.name")
+                msg = f"Added instructor {key}. Edit the name with e; colour suggested from the colour-blind-safe palette."
+        elif k == ord("x"):
+            parts = _parts(fields[cy][0])
+            if len(parts) >= 2 and parts[0] == "instructors":
+                key = parts[1]
+                users = topics_using(config_dir, key)
+                q = f"Remove instructor {key}?" + (f" {len(users)} topic(s) use it: {', '.join(users[:5])}" if users else "")
+                if confirm(stdscr, q):
+                    del data["instructors"][key]
+                    msg = f"Removed {key}." + (" Fix those topics before building." if users else "")
+            else:
+                msg = "x removes an instructor: put the cursor on one of its lines."
         elif k == CTRL_T:
-            for (p, like), v in zip(fields, values):
-                set_path(data, p, convert(v, like))
             bak = safe_write(path, json.dumps(data, indent=2) + "\n")
-            saved = list(values)
+            saved = {p: show(v) for p, v in flatten(data)}
             msg = "Saved" + (f" (backup {os.path.basename(bak)})" if bak else "") + ". " + check_config(config_dir)
         elif k == ord("b"):
             if not dirty() or confirm(stdscr, "Unsaved changes. Discard them?"):
@@ -484,6 +654,64 @@ def form_screen(stdscr, config_dir):
                 return QUIT
 
 
+# ---------------------------------------------------------------- results screen
+
+def results_lines(config_dir):
+    from .pack import all_schedules
+    from .report import report_lines
+    try:
+        cfg = cfgmod.load(config_dir)
+    except cfgmod.ConfigError as e:
+        return [f"{len(e.errors)} config error(s):"] + ["  " + x for x in e.errors]
+    return report_lines(cfg, all_schedules(cfg))
+
+
+def results_screen(stdscr, config_dir):
+    clear_iexten()
+    curses.curs_set(0)
+    init_colors()
+    lines = results_lines(config_dir)
+    top = 0
+    status = "↑↓ PgUp PgDn scroll | b back | Ctrl-X quit"
+    while True:
+        stdscr.erase()
+        h, w = stdscr.getmaxyx()
+        draw_title(stdscr, "Syllabus: results", "badness, checks, sequence")
+        safe_addstr(stdscr, 1, 0, f" {len(lines)} lines", cp(C_PRIOR))
+        safe_addstr(stdscr, 2, 0, "─" * w, cp(C_PRIOR))
+        body_h = max(1, h - 3 - status_height(stdscr, status))
+        top = max(0, min(top, max(0, len(lines) - body_h)))
+        for k in range(body_h):
+            i = top + k
+            if i >= len(lines):
+                break
+            line = lines[i]
+            if line.startswith("=="):
+                attr = cp(C_HEADER) | curses.A_BOLD
+            elif "[error]" in line or "OVERFLOW" in line or "[not placed]" in line:
+                attr = cp(C_PRIOR) | curses.A_BOLD
+            elif "[warning]" in line or line.startswith("warning"):
+                attr = cp(C_PRIOR)
+            else:
+                attr = cp(C_FIELD)
+            safe_addstr(stdscr, 3 + k, 1, line, attr)
+        draw_status(stdscr, status)
+        stdscr.refresh()
+        k = stdscr.getch()
+        if k == curses.KEY_UP:
+            top -= 1
+        elif k == curses.KEY_DOWN:
+            top += 1
+        elif k == curses.KEY_PPAGE:
+            top -= body_h
+        elif k == curses.KEY_NPAGE:
+            top += body_h
+        elif k == ord("b"):
+            return None
+        elif k == CTRL_X:
+            return QUIT
+
+
 # ---------------------------------------------------------------- picker
 
 ITEMS = [
@@ -491,6 +719,7 @@ ITEMS = [
     ("Topics", "topics.csv"),
     ("Sequence", "sequence.csv"),
     ("Timetable (strict-timetable mode)", "timetable.csv"),
+    ("Results: badness, checks, sequence", "results"),
     ("Build HTML", None),
 ]
 
@@ -520,11 +749,12 @@ def picker(stdscr, config_dir, out_path, state):
         stdscr.erase()
         h, w = stdscr.getmaxyx()
         draw_title(stdscr, "Syllabus", os.path.basename(os.path.abspath(config_dir)))
-        safe_addstr(stdscr, 1, 0, f"{len(ITEMS)} items", cp(C_PRIOR))
+        safe_addstr(stdscr, 1, 0, f" {len(ITEMS)} items", cp(C_PRIOR))
         safe_addstr(stdscr, 2, 0, "─" * w, cp(C_PRIOR))
         for i, (label, fname) in enumerate(ITEMS):
-            exists = fname is None or os.path.exists(os.path.join(config_dir, fname))
-            text = f"  {label:<36} {fname or ''}" + ("" if exists else "  (none yet)")
+            is_file = fname is not None and "." in fname
+            exists = not is_file or os.path.exists(os.path.join(config_dir, fname))
+            text = f"  {label:<36} {fname if is_file else ''}" + ("" if exists else "  (none yet)")
             safe_addstr(stdscr, 3 + i, 0, text.ljust(w), curses.A_REVERSE if i == cy else cp(C_LABEL))
         y = 4 + len(ITEMS)
         lines = state.get("result") or [check_config(config_dir)]
@@ -555,14 +785,14 @@ def fallback(config_dir, out_path):
     """Plain input() picker for when curses cannot start."""
     print("curses is unavailable; plain menu. Edit files in config/ with a text editor.")
     while True:
-        print("\n  1  build HTML\n  2  build HTML and open it\n  3  check config\n  q  quit")
+        print("\n  1  build HTML\n  2  build HTML and open it\n  3  check config and show results\n  q  quit")
         a = input("> ").strip().lower()
         if a == "q":
             return 0
         if a in ("1", "2"):
             print("\n".join(do_build(config_dir, out_path, view=a == "2")))
         elif a == "3":
-            print(check_config(config_dir))
+            print("\n".join(results_lines(config_dir)))
 
 
 def main(config_dir, out_path):
@@ -574,6 +804,8 @@ def main(config_dir, out_path):
                 return 0
             if choice == "day.json":
                 r = curses.wrapper(form_screen, config_dir)
+            elif choice == "results":
+                r = curses.wrapper(results_screen, config_dir)
             else:
                 r = curses.wrapper(table_screen, config_dir, choice)
             if r == QUIT:

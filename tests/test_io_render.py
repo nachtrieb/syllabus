@@ -37,6 +37,10 @@ class TestRender(unittest.TestCase):
         for s in schedules:
             self.assertIn(f'id="mode-{s.mode}"', text)
         self.assertEqual(text.count('class="blk'), sum(len(s.pieces) for s in schedules))
+        self.assertNotIn("Badness", text)  # badness and sequence live in the curses Results screen
+        self.assertNotIn("cumulative", text)
+        self.assertIn('id="sat"', text)
+        self.assertIn('data-pal="mono"', text)
 
     def test_escaping(self):
         d = make_config(topics=[("X", "<b>bold</b> & co", "1", "A")])

@@ -9,6 +9,7 @@ import os
 import sys
 
 from . import config, pack, render
+from .report import report_lines, summary_lines  # noqa: F401  (summary_lines used by tui)
 from .safeio import safe_write
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -21,16 +22,6 @@ def build(config_dir, out_path):
     text = render.render(cfg, schedules, source=os.path.relpath(config_dir))
     safe_write(out_path, text, make_backup=False)
     return cfg, schedules
-
-
-def summary_lines(cfg, schedules):
-    lines = []
-    for s in schedules:
-        fit = f"OVERFLOW {sum(m for _, m in s.overflow)} min" if s.overflow else "fits"
-        errs = sum(p[0] == "error" for p in s.problems)
-        lines.append(f"{s.title}: {fit}, badness {s.badness:g}, free {s.idle_minutes} min"
-                     + (f", {errs} error(s)" if errs else ""))
-    return lines
 
 
 def main(argv=None):
@@ -54,17 +45,11 @@ def main(argv=None):
         for err in e.errors:
             print("  " + err, file=sys.stderr)
         return 2
-    for line in summary_lines(cfg, schedules):
+    lines = report_lines(cfg, schedules)
+    if a.command == "build":
+        lines = summary_lines(cfg, schedules)
+    for line in lines:
         print(line)
-    for w in cfg.warnings:
-        print("warning: " + w)
-    if a.command == "check":
-        for s in schedules:
-            print(f"\n== {s.title}")
-            for p in s.problems:
-                print(f"  [{p[0]}] {p[1]}")
-            for i in s.items:
-                print(f"  {i.cost:5g}  {i.text}")
     return 0
 
 

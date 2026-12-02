@@ -74,8 +74,47 @@ class TestConfig(unittest.TestCase):
         with self.assertRaises(config.ConfigError) as e:
             config.load(d)
         msg = str(e.exception)
-        self.assertIn("instructor 'Z'", msg)
+        self.assertIn("instructor(s) Z not in day.json", msg)
         self.assertIn("unknown topic 'NOPE'", msg)
+
+
+class TestInstructors(unittest.TestCase):
+    def test_parse(self):
+        known = {"A": {}, "B": {}, "C": {}}
+        self.assertEqual(config.parse_instructors("B;A", known), ("A", "B"))
+        self.assertEqual(config.parse_instructors("both", known), ("A", "B", "C"))
+        self.assertEqual(config.parse_instructors("A+C", known), ("A", "C"))
+
+    def test_legacy_both_entry_and_column(self):
+        d = make_config(day_overrides={"instructors": {"A": {"name": "a", "color": "#111111"},
+                                                       "B": {"name": "b", "color": "#222222"},
+                                                       "both": {"name": "Both", "color": "#333333"}}})
+        with open(d + "/topics.csv", "w") as f:
+            f.write("id,name,hours,instructor\nX,One,1,both\nY,Two,1,A\n")
+        with open(d + "/sequence.csv", "w") as f:
+            f.write("topic_id\nX\nY\n")
+        import json
+        with open(d + "/day.json") as f:
+            day = json.load(f)
+        day.pop("team_color", None)
+        with open(d + "/day.json", "w") as f:
+            json.dump(day, f)
+        cfg = config.load(d)
+        self.assertEqual(list(cfg.instructors), ["A", "B"])
+        self.assertEqual(cfg.team_color, "#333333")
+        self.assertEqual(cfg.topics["X"].instructors, ("A", "B"))
+
+    def test_three_instructors(self):
+        d = make_config(topics=[("X", "One", "1", "A;C"), ("Y", "Two", "1", "A;B;C"), ("Z", "Three", "1", "C")],
+                        day_overrides={"instructors": {"A": {"name": "a", "color": "#0072B2"},
+                                                       "B": {"name": "b", "color": "#E69F00"},
+                                                       "C": {"name": "c", "color": "#56B4E9"}}})
+        cfg = config.load(d)
+        from syllabus import render
+        html = render.render(cfg, pack.all_schedules(cfg))
+        self.assertIn("repeating-linear-gradient(135deg,#0072B2", html)  # A+C striped
+        self.assertIn("patteam", html)  # all three -> team colour
+        self.assertIn("pat2", html)  # C alone -> third pattern
 
 
 class TestPack(unittest.TestCase):
