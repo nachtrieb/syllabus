@@ -30,22 +30,28 @@
   ],
   "instructors": {
     "A": {
-      "name": "JS",
-      "color": "#0072B2"
+      "name": "JS"
     },
     "B": {
-      "name": "HR",
-      "color": "#E69F00"
+      "name": "HR"
     },
     "C": {
-      "name": "RN",
-      "color": "#56B4E9"
+      "name": "RN"
     }
   },
-  "team_color": "#009E73",
   "style": {
     "saturation": 0.6,
-    "mono": false
+    "mono": false,
+    "palette": [
+      "#0072B2",
+      "#E69F00",
+      "#009E73",
+      "#D55E00",
+      "#56B4E9",
+      "#CC79A7",
+      "#F0E442",
+      "#000000"
+    ]
   },
   "flex": {
     "short_break_shift_min": 15,

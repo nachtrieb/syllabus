@@ -33,11 +33,13 @@ DEFAULT_WEIGHTS = {
 }
 
 
-DEFAULT_STYLE = {"saturation": 0.6, "mono": False}
 
-# Okabe-Ito colour-blind-safe palette, in the order new instructors get them.
-PALETTE = ["#0072B2", "#E69F00", "#56B4E9", "#D55E00", "#CC79A7", "#F0E442", "#000000"]
-TEAM_COLOR = "#009E73"
+# Okabe-Ito colour-blind-safe palette, ordered so the first few are far apart.
+# The N instructors who teach take the first N colours (roster order); the
+# "everyone teaches" colour is colour N+1. Override with day.json style.palette.
+PALETTE = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#56B4E9", "#CC79A7", "#F0E442", "#000000"]
+
+DEFAULT_STYLE = {"saturation": 0.6, "mono": False, "palette": PALETTE}
 
 
 def parse_instructors(text, known):
@@ -50,11 +52,6 @@ def parse_instructors(text, known):
     return tuple(sorted(set(keys), key=lambda k: (order.index(k) if k in order else len(order), k)))
 
 
-def suggest_color(used):
-    for c in PALETTE:
-        if c.lower() not in {u.lower() for u in used}:
-            return c
-    return "#999999"
 
 
 class ConfigError(Exception):
@@ -129,8 +126,7 @@ class Config:
     day_start: int
     day_end: int
     breaks: list
-    instructors: dict  # key -> {"name", "color"}, in day.json order
-    team_color: str  # color when every instructor teaches the topic
+    instructors: dict  # the standing roster: key -> {"name"}, in day.json order
     style: dict  # {"saturation": 0..1, "mono": bool}
     flex: dict
     weights: dict
@@ -144,6 +140,22 @@ class Config:
         """Roster keys (day.json order) of instructors who teach at least one topic in the sequence."""
         used = {k for t in self.sequence for k in self.topics[t].instructors}
         return [k for k in self.instructors if k in used]
+
+    @property
+    def palette(self):
+        pal = [c for c in self.style.get("palette") or PALETTE if isinstance(c, str)]
+        return pal or PALETTE
+
+    def color_of(self, key):
+        """Colour of an instructor: the i-th palette colour for the i-th teaching instructor."""
+        order = self.teaching or list(self.instructors)
+        i = order.index(key) if key in order else len(order)
+        return self.palette[i % len(self.palette)]
+
+    @property
+    def team_color(self):
+        """Colour for topics taught by everyone teaching: the next palette colour."""
+        return self.palette[len(self.teaching) % len(self.palette)]
 
     @property
     def seq_topics(self):
@@ -238,8 +250,7 @@ def load(config_dir):
     weights = dict(DEFAULT_WEIGHTS, **day.get("weights", {}))
 
     instructors = dict(day.get("instructors", {}))
-    legacy_both = instructors.pop("both", None)  # pre-v2 files: a 'both' entry held the team color
-    team_color = day.get("team_color") or (legacy_both or {}).get("color") or "#009E73"
+    instructors.pop("both", None)  # pre-v2 files had a 'both' entry; colours now come from the palette
     if not instructors:
         errors.append("day.json: define at least one instructor")
     style = dict(DEFAULT_STYLE, **day.get("style", {}))
@@ -325,6 +336,6 @@ def load(config_dir):
         title=day.get("title", "Syllabus"),
         resolution=res, days=ndays, day_labels=labels,
         day_start=day_start, day_end=day_end, breaks=breaks,
-        instructors=instructors, team_color=team_color, style=style, flex=flex, weights=weights,
+        instructors=instructors, style=style, flex=flex, weights=weights,
         topics=topics, sequence=sequence, timetable=timetable, warnings=warnings,
     )

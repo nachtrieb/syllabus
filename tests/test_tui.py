@@ -44,8 +44,7 @@ class TestTuiHelpers(unittest.TestCase):
         key = tui.add_instructor(data)
         self.assertEqual(key, "C")
         self.assertNotIn("both", data["instructors"])
-        self.assertEqual(data["team_color"], "#123456")
-        self.assertEqual(data["instructors"]["C"], {"name": "Instructor C", "color": "#56B4E9"})
+        self.assertEqual(data["instructors"]["C"], {"name": "Instructor C"})
         with self.assertRaises(ValueError):
             tui.add_instructor(data, "A")
 

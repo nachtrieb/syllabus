@@ -101,7 +101,7 @@ class TestInstructors(unittest.TestCase):
             json.dump(day, f)
         cfg = config.load(d)
         self.assertEqual(list(cfg.instructors), ["A", "B"])
-        self.assertEqual(cfg.team_color, "#333333")
+        self.assertEqual(cfg.team_color, config.PALETTE[2])  # colours now come from the palette
         self.assertEqual(cfg.topics["X"].instructors, ("A", "B"))
 
     def test_three_instructors(self):
@@ -116,6 +116,16 @@ class TestInstructors(unittest.TestCase):
         self.assertIn("patteam", html)  # all three -> team colour
         self.assertIn("pat2", html)  # C alone -> third pattern
 
+
+    def test_first_n_palette_colours(self):
+        # Roster A, B, C; only B and C teach -> B gets colour 1, C colour 2, "Both" colour 3.
+        d = make_config(topics=[("X", "One", "1", "B"), ("Y", "Two", "1", "C"), ("Z", "Three", "1", "B;C")],
+                        day_overrides={"instructors": {"A": {"name": "a"}, "B": {"name": "b"}, "C": {"name": "c"}}})
+        cfg = config.load(d)
+        self.assertEqual([cfg.color_of("B"), cfg.color_of("C"), cfg.team_color], config.PALETTE[:3])
+        d = make_config(day_overrides={"style": {"palette": ["#111111", "#222222", "#333333"]}})
+        cfg = config.load(d)
+        self.assertEqual([cfg.color_of("A"), cfg.color_of("B"), cfg.team_color], ["#111111", "#222222", "#333333"])
 
     def test_roster_three_teaching_two(self):
         # R.'s setup: three on the roster, A and C teach; A;C is "Both", B is not on the page.

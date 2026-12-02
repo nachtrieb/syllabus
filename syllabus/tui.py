@@ -20,7 +20,7 @@ Table screen (topics.csv, sequence.csv, timetable.csv)
 Form screen (day.json: every scalar setting, one per line)
   Up/Down   move                     Enter   next line
   e         edit the value
-  n         add an instructor (suggests the next colour-blind-safe colour)
+  n         add an instructor to the roster
   x         remove the instructor under the cursor (asks y/n)
   Ctrl-T    save and stay            b       back to picker
   Ctrl-X    quit
@@ -599,17 +599,14 @@ def show(v):
 
 
 def add_instructor(data, key=None):
-    """Add an instructor to day.json data with a suggested colour. Returns the key."""
+    """Add an instructor to the day.json roster. Returns the key. (Colours come from the palette.)"""
     ins = data.setdefault("instructors", {})
-    legacy = ins.pop("both", None)
-    if legacy and "team_color" not in data:
-        data["team_color"] = legacy.get("color", cfgmod.TEAM_COLOR)
+    ins.pop("both", None)
     if not key:
         key = next(chr(c) for c in range(ord("A"), ord("Z") + 1) if chr(c) not in ins)
     if key in ins:
         raise ValueError(f"instructor {key} already exists")
-    used = [v.get("color", "") for v in ins.values()] + [data.get("team_color", cfgmod.TEAM_COLOR)]
-    ins[key] = {"name": f"Instructor {key}", "color": cfgmod.suggest_color(used)}
+    ins[key] = {"name": f"Instructor {key}"}
     return key
 
 
@@ -691,7 +688,7 @@ def form_screen(stdscr, config_dir):
             else:
                 names = [q for q, _ in flatten(data)]
                 cy = names.index(f"instructors.{key}.name")
-                msg = f"Added instructor {key}. Edit the name with e; colour suggested from the colour-blind-safe palette."
+                msg = f"Added instructor {key}. Edit the name with e."
         elif k == ord("x"):
             parts = _parts(fields[cy][0])
             if len(parts) >= 2 and parts[0] == "instructors":

@@ -11,7 +11,7 @@ Per R.'s curses conventions. One column per screen of `python3 -m syllabus edit`
 | ← → | | move between columns | | |
 | Enter | select | next line | next line | |
 | `e` | | edit cell | edit value | |
-| `n` | | new row below | add instructor (suggested color) | |
+| `n` | | new row below | add instructor to the roster | |
 | `x` | | delete row (y/n) | remove instructor under cursor (y/n) | |
 | `[` `]` | | move row up / down | | |
 | `b` | | back to picker (asks if unsaved) | back to picker (asks if unsaved) | back to picker |

@@ -30,6 +30,7 @@ def who_label(cfg, keys):
 def block_fill(cfg, keys):
     """CSS background, text color and class for a block taught by `keys`.
 
+    Colours come from the palette in teaching order (see Config.color_of).
     One instructor: their color. Every instructor who teaches in this class
     (cfg.teaching, not the whole roster): the team color.
     Any other group: diagonal stripes of the members' colors.
@@ -37,12 +38,12 @@ def block_fill(cfg, keys):
     keys = list(keys)
     order = list(cfg.teaching) or list(cfg.instructors)
     if len(keys) == 1:
-        c = cfg.instructors.get(keys[0], {}).get("color", "#999")
+        c = cfg.color_of(keys[0])
         return _e(c), _text_color(c), f"pat{order.index(keys[0]) % 6 if keys[0] in order else 0}"
     if len(keys) > 1 and set(keys) == set(order):
         c = cfg.team_color
         return _e(c), _text_color(c), "patteam"
-    cols = [cfg.instructors.get(k, {}).get("color", "#999") for k in keys]
+    cols = [cfg.color_of(k) for k in keys]
     stops, w = [], 14
     for i, c in enumerate(cols):
         stops.append(f"{_e(c)} {i * w}px {(i + 1) * w}px")

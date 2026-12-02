@@ -30,15 +30,12 @@
   ],
   "instructors": {
     "A": {
-      "name": "Instructor A",
-      "color": "#0072B2"
+      "name": "Instructor A"
     },
     "B": {
-      "name": "Instructor B",
-      "color": "#E69F00"
+      "name": "Instructor B"
     }
   },
-  "team_color": "#009E73",
   "style": {
     "saturation": 0.6,
     "mono": false
