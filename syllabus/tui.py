@@ -52,7 +52,7 @@ import curses  # noqa: E402
 from . import config as cfgmod  # noqa: E402
 from .safeio import backup, safe_write  # noqa: E402
 
-C_HEADER, C_LABEL, C_FIELD, C_FOCUS, C_PRIOR, C_STATUS, C_CHANGED, C_DIM, C_CAT = range(1, 10)
+C_HEADER, C_LABEL, C_FIELD, C_FOCUS, C_PRIOR, C_STATUS, C_CHANGED, C_DIM, C_CAT, C_OVER = range(1, 11)
 CTRL_T, CTRL_V, CTRL_X = 20, 22, 24
 ESC = 27
 QUIT = "quit"
@@ -84,12 +84,14 @@ def init_colors():
     except curses.error:
         return
     pairs = {
-        C_HEADER: (curses.COLOR_CYAN, -1), C_LABEL: (curses.COLOR_WHITE, -1),
-        C_FIELD: (curses.COLOR_WHITE, -1), C_FOCUS: (curses.COLOR_BLACK, curses.COLOR_CYAN),
+        C_HEADER: (curses.COLOR_CYAN, -1), C_LABEL: (-1, -1),
+        C_FIELD: (-1, -1), C_FOCUS: (curses.COLOR_BLACK, curses.COLOR_CYAN),
         C_PRIOR: (curses.COLOR_YELLOW, -1), C_STATUS: (curses.COLOR_BLACK, curses.COLOR_WHITE),
         C_CHANGED: (curses.COLOR_GREEN, -1), C_DIM: (curses.COLOR_BLACK, -1),
-        C_CAT: (curses.COLOR_CYAN, -1),
+        C_CAT: (curses.COLOR_CYAN, -1), C_OVER: (curses.COLOR_RED, -1),
     }
+    if getattr(curses, "COLORS", 8) >= 256:
+        pairs[C_DIM] = (245, -1)  # mid gray: readable, clearly secondary on light or dark themes
     for k, (fg, bg) in pairs.items():
         try:
             curses.init_pair(k, fg, bg)
@@ -411,15 +413,29 @@ def read_sequence_ids(config_dir):
     return [r.values[0] for r in rows if r.values]
 
 
-def capacity_minutes(config_dir):
-    """Nominal teaching minutes over all days, or None if day.json does not load."""
+def capacity_minutes(config_dir, both=False):
+    """Teaching minutes over all days at nominal breaks, or None if day.json does not load.
+    both=True returns (nominal, most): most also uses every early start, late end and break
+    cut that day.json's flex limits allow (an upper bound; the optimiser may get less)."""
     try:
         with open(os.path.join(config_dir, "day.json"), encoding="utf-8") as f:
             day = json.load(f)
         length = cfgmod.parse_hhmm(day["day_end"]) - cfgmod.parse_hhmm(day["day_start"])
-        brk = sum(int(b["minutes"]) for b in day.get("breaks", []))
+        breaks = day.get("breaks", [])
+        brk = sum(int(b["minutes"]) for b in breaks)
         ndays = len(day.get("day_labels") or []) or day.get("days", 2)
-        return ndays * (length - brk)
+        nominal = ndays * (length - brk)
+        if not both:
+            return nominal
+        res = int(day.get("resolution_min", 15))
+        fl, _, _ = cfgmod.migrate_flex_weights(day.get("flex"), day.get("weights"))
+        fl = cfgmod._deep_merge(cfgmod.DEFAULT_FLEX, fl)
+        down = lambda m: (int(m) // res) * res
+        extra = down(fl["max_early_start_min"]) + down(fl["max_late_end_min"])
+        for b in breaks:
+            kind = b.get("kind", "short") if b.get("kind") in ("short", "lunch") else "short"
+            extra += min(down(fl[kind]["max_cut_min"]), int(b["minutes"]) - res)
+        return nominal, nominal + ndays * extra
     except Exception:
         return None
 
@@ -449,9 +465,9 @@ def topics_count_line(vcols, rows, config_dir):
     inside = [r for r in rows if r.values[iin] == TOGGLE_ON]
     total = sum(_hours(r.values[ih]) or 0.0 for r in inside)
     text = f"{len(rows)} topics, {len(inside)} in this class: {total:g} h"
-    cap = capacity_minutes(config_dir)
+    cap = capacity_minutes(config_dir, both=True)
     if cap:
-        text += f"; room for {cap / 60:g} h at nominal breaks"
+        text += f"; room {cap[0] / 60:g} h, at most {cap[1] / 60:g} h stretched"
     return text
 
 
@@ -542,12 +558,17 @@ def table_screen(stdscr, config_dir, fname):
         if cy >= top + body_h:
             top = cy - body_h + 1
         iin = cols.index("in") if fname == "topics.csv" else None
+        room = capacity_minutes(config_dir, both=True) if iin is not None else None
+        gray = cp(C_DIM) | (0 if getattr(curses, "COLORS", 8) >= 256 else curses.A_DIM)
         for k in range(body_h):
             ri = top + k
             if ri >= len(rows):
                 break
             y, r = y0 + k, rows[ri]
             out_of_class = iin is not None and r.values[iin] != TOGGLE_ON
+            past_room = iin is not None and ri < len(c_vals) and room and c_vals[ri][0] \
+                and float(c_vals[ri][0]) > room[0] / 60 + 1e-9
+            gray_row = out_of_class or past_room
             safe_addstr(stdscr, y, 0, f"{ri + 1:>3} ", cp(C_LABEL) | (curses.A_BOLD if ri == cy else 0))
             x = 5
             for i in range(len(cols)):
@@ -558,10 +579,10 @@ def table_screen(stdscr, config_dir, fname):
                     attr = cp(C_FOCUS)
                 elif r.dirty(i):
                     attr = cp(C_CHANGED) | curses.A_BOLD
-                elif out_of_class:
-                    attr = cp(C_DIM) | curses.A_BOLD
+                elif gray_row:
+                    attr = gray
                 else:
-                    attr = cp(C_FIELD)
+                    attr = cp(C_FIELD) | (curses.A_BOLD if iin is not None else 0)
                 safe_addstr(stdscr, y, x, v[:wd].ljust(wd), attr)
                 x += widths[i]
             for j, v in enumerate(c_vals[ri] if ri < len(c_vals) else []):
@@ -571,7 +592,14 @@ def table_screen(stdscr, config_dir, fname):
                     v = ("■" if v == TOGGLE_ON else "·").center(wd)
                 elif all_kinds[i] == "num":
                     v = v.rjust(wd)
-                safe_addstr(stdscr, y, x, v[:wd].ljust(wd), cp(C_PRIOR) if v.startswith("??") else cp(C_CAT))
+                if v.startswith("??"):
+                    cattr = cp(C_PRIOR)
+                elif iin is not None and room and v.strip() and float(v) > room[0] / 60 + 1e-9:
+                    # past the nominal room: amber while stretching could fit it, red beyond the stretch limit
+                    cattr = (cp(C_PRIOR) if float(v) <= room[1] / 60 + 1e-9 else cp(C_OVER)) | curses.A_BOLD
+                else:
+                    cattr = cp(C_CAT)
+                safe_addstr(stdscr, y, x, v[:wd].ljust(wd), cattr)
                 x += widths[i]
             warn = row_warning(fname, r, cols, keys)
             if warn:
