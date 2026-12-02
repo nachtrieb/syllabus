@@ -610,6 +610,23 @@ def add_instructor(data, key=None):
     return key
 
 
+def sync_day_labels(data):
+    """Make day_labels as long as `days`: add 'Day N' labels, drop surplus default ones.
+    A surplus label you typed is kept (unused) so that lowering `days` loses nothing."""
+    try:
+        n = int(data.get("days", 2))
+    except (TypeError, ValueError):
+        return False
+    labels = list(data.get("day_labels") or [])
+    before = list(labels)
+    while len(labels) < n:
+        labels.append(f"Day {len(labels) + 1}")
+    while len(labels) > n and labels[-1] == f"Day {len(labels)}":
+        labels.pop()
+    data["day_labels"] = labels
+    return labels != before
+
+
 def topics_using(config_dir, key):
     try:
         cols, rows = read_table(os.path.join(config_dir, "topics.csv"), TABLES["topics.csv"])
@@ -631,6 +648,8 @@ def form_screen(stdscr, config_dir):
         data = json.load(f)
     saved = {p: show(v) for p, v in flatten(data)}
     cy, top, msg = 0, 0, ""
+    if sync_day_labels(data):  # e.g. days was raised in a text editor
+        msg = "Added day_labels to match days (unsaved)."
     status = "↑↓ move | Enter next line | e edit | n add instructor | x remove instructor | Ctrl-T save | b back | Ctrl-X quit"
 
     def dirty():
@@ -680,6 +699,9 @@ def form_screen(stdscr, config_dir):
                     set_path(data, p, convert(new.strip(), v))
                 except ValueError as e:
                     msg = f"Not changed: {p}: {e}"
+                else:
+                    if p == "days" and sync_day_labels(data):
+                        msg = f"day_labels now has {len(data['day_labels'])} entries; edit the new ones with e."
         elif k == ord("n"):
             try:
                 key = add_instructor(data)

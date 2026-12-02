@@ -60,6 +60,19 @@ class TestTuiHelpers(unittest.TestCase):
         self.assertGreater(len(lines[4]), 1)  # narrow: wraps
         self.assertTrue(all(len(x) <= widths[i] - 1 for i, hl in enumerate(lines) for x in hl))
 
+    def test_sync_day_labels(self):
+        data = {"days": 3, "day_labels": ["Wed Jan 6", "Thu Jan 7"]}
+        self.assertTrue(tui.sync_day_labels(data))
+        self.assertEqual(data["day_labels"], ["Wed Jan 6", "Thu Jan 7", "Day 3"])
+        data["days"] = 2
+        tui.sync_day_labels(data)
+        self.assertEqual(data["day_labels"], ["Wed Jan 6", "Thu Jan 7"])  # default label dropped
+        data["day_labels"].append("Fri Jan 8")
+        data["days"] = 2
+        tui.sync_day_labels(data)
+        self.assertEqual(len(data["day_labels"]), 3)  # a typed label is kept
+        self.assertFalse(tui.sync_day_labels({"days": "x"}))
+
     def test_wrap_status(self):
         text = "a move | Enter next line | e edit | n new | x delete | Ctrl-T save | Ctrl-X quit"
         lines = tui.wrap_status(text, 30)
