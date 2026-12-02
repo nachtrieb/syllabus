@@ -2,7 +2,7 @@
 
 - Stage: Drafting (building the tool). Push-back level per norms N.1: drafting.
 - Repo: `nachtrieb/syllabus` (private). Default branch `main`.
-- Tests that guard the project: `python3 -m unittest discover -s tests`
+- Tests that guard the project: `python3 -m unittest discover -s tests -t .`
 - Build the HTML: `python3 -m syllabus build` -> `out/schedule.html`
 - Edit config: `python3 -m syllabus edit`
 - Config lives in `config/`: `day.json`, `topics.csv`, `sequence.csv`, optional `timetable.csv`.

@@ -1,0 +1,294 @@
+"""Load and validate the configuration files in a config directory.
+
+Files:
+  day.json       day times, breaks, instructors, flexibility limits, badness weights
+  topics.csv     id,name,hours,instructor      (instructor: an instructor key or "both")
+  sequence.csv   topic_id                      (one row per topic, in teaching order)
+  timetable.csv  day,start,end,what            (optional; strict-timetable mode;
+                                                what = topic id, BREAK or LUNCH)
+
+All times are handled internally as integer minutes since midnight.
+"""
+import csv
+import io
+import json
+import os
+from dataclasses import dataclass, field
+
+DEFAULT_FLEX = {
+    "short_break_shift_min": 15,
+    "lunch_shift_min": 15,
+    "lunch_resize_min": 15,
+    "lunch_min_minutes": 60,
+    "min_session_min": 30,
+}
+DEFAULT_WEIGHTS = {
+    "pause_short_break": 1.0,
+    "pause_lunch": 2.0,
+    "pause_overnight": 3.0,
+    "short_piece_threshold_min": 30,
+    "short_piece_per_15min": 4.0,
+    "shift_per_15min": 1.0,
+    "resize_per_15min": 1.5,
+}
+
+
+class ConfigError(Exception):
+    def __init__(self, errors):
+        self.errors = list(errors)
+        super().__init__("\n".join(self.errors))
+
+
+def parse_hhmm(s, where=""):
+    s = str(s).strip()
+    try:
+        h, m = s.split(":")
+        h, m = int(h), int(m)
+    except ValueError:
+        raise ValueError(f"{where}: bad time {s!r}, expected HH:MM")
+    if not (0 <= h <= 24 and 0 <= m < 60):
+        raise ValueError(f"{where}: bad time {s!r}")
+    return h * 60 + m
+
+
+def fmt_hhmm(minutes):
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def hours_to_minutes(text, where=""):
+    """Convert an hours string such as '1.5' or '0.1' to integer minutes, exactly."""
+    from decimal import Decimal, InvalidOperation
+    try:
+        m = Decimal(str(text).strip()) * 60
+    except InvalidOperation:
+        raise ValueError(f"{where}: bad hours {text!r}")
+    if m != m.to_integral_value():
+        raise ValueError(f"{where}: {text} h is not a whole number of minutes")
+    return int(m)
+
+
+@dataclass
+class Break:
+    name: str
+    start: int
+    minutes: int
+    kind: str  # "short" or "lunch"
+
+    @property
+    def end(self):
+        return self.start + self.minutes
+
+
+@dataclass
+class Topic:
+    id: str
+    name: str
+    minutes: int
+    instructor: str
+
+
+@dataclass
+class TimetableRow:
+    day: int  # 0-based
+    start: int
+    end: int
+    what: str  # topic id, or "BREAK"/"LUNCH"
+    line: int
+
+
+@dataclass
+class Config:
+    title: str
+    resolution: int
+    days: int
+    day_labels: list
+    day_start: int
+    day_end: int
+    breaks: list
+    instructors: dict  # key -> {"name", "color"}; includes "both"
+    flex: dict
+    weights: dict
+    topics: dict  # id -> Topic
+    sequence: list  # list of topic ids
+    timetable: list = None  # list of TimetableRow, or None
+    warnings: list = field(default_factory=list)
+
+    @property
+    def seq_topics(self):
+        return [self.topics[t] for t in self.sequence]
+
+
+def read_csv_rows(path):
+    with open(path, newline="", encoding="utf-8") as f:
+        text = f.read()
+    rows = list(csv.DictReader(io.StringIO(text)))
+    clean = []
+    for r in rows:
+        r = {(k or "").strip(): (v or "").strip() for k, v in r.items()}
+        if not any(r.values()):
+            continue
+        clean.append(r)
+    return clean
+
+
+def load(config_dir):
+    """Load and validate everything; raise ConfigError listing every problem found."""
+    errors, warnings = [], []
+    p = lambda name: os.path.join(config_dir, name)
+
+    try:
+        with open(p("day.json"), encoding="utf-8") as f:
+            day = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        raise ConfigError([f"day.json: {e}"])
+
+    res = day.get("resolution_min", 15)
+    if not isinstance(res, int) or res <= 0:
+        errors.append("day.json: resolution_min must be a positive integer")
+        res = 15
+
+    def need_multiple(value, where):
+        if value % res:
+            errors.append(f"{where}: {value} min is not a multiple of resolution_min={res}")
+
+    def t(key, where="day.json"):
+        try:
+            v = parse_hhmm(day[key], f"{where} {key}")
+        except KeyError:
+            errors.append(f"{where}: missing {key}")
+            return 0
+        except ValueError as e:
+            errors.append(str(e))
+            return 0
+        need_multiple(v, f"{where} {key}")
+        return v
+
+    day_start, day_end = t("day_start"), t("day_end")
+    if day_end <= day_start:
+        errors.append("day.json: day_end must be after day_start")
+    ndays = day.get("days", 2)
+    labels = day.get("day_labels") or [f"Day {i + 1}" for i in range(ndays)]
+    if len(labels) < ndays:
+        labels = list(labels) + [f"Day {i + 1}" for i in range(len(labels), ndays)]
+
+    breaks = []
+    for i, b in enumerate(day.get("breaks", [])):
+        where = f"day.json breaks[{i}]"
+        try:
+            st = parse_hhmm(b["start"], where)
+            mins = int(b["minutes"])
+        except (KeyError, ValueError, TypeError) as e:
+            errors.append(f"{where}: {e}")
+            continue
+        kind = b.get("kind", "short")
+        if kind not in ("short", "lunch"):
+            errors.append(f"{where}: kind must be 'short' or 'lunch'")
+        need_multiple(st, where + " start")
+        need_multiple(mins, where + " minutes")
+        breaks.append(Break(b.get("name", "Break"), st, mins, kind))
+    breaks.sort(key=lambda b: b.start)
+    if sum(b.kind == "lunch" for b in breaks) > 1:
+        errors.append("day.json: at most one break may have kind 'lunch'")
+    prev = day_start
+    for b in breaks:
+        if b.start < prev:
+            errors.append(f"day.json: break {b.name} at {fmt_hhmm(b.start)} overlaps the previous break or day start")
+        prev = b.end
+    if prev > day_end:
+        errors.append("day.json: breaks run past day_end")
+
+    flex = dict(DEFAULT_FLEX, **day.get("flex", {}))
+    for k in ("short_break_shift_min", "lunch_shift_min", "lunch_resize_min", "lunch_min_minutes", "min_session_min"):
+        if not isinstance(flex[k], int) or flex[k] < 0:
+            errors.append(f"day.json flex.{k}: must be a non-negative integer")
+        else:
+            need_multiple(flex[k], f"day.json flex.{k}")
+    weights = dict(DEFAULT_WEIGHTS, **day.get("weights", {}))
+
+    instructors = day.get("instructors", {})
+    if "both" not in instructors:
+        errors.append("day.json: instructors must include a 'both' entry (color for co-taught topics)")
+    if len([k for k in instructors if k != "both"]) < 1:
+        errors.append("day.json: define at least one instructor")
+
+    # topics
+    topics = {}
+    try:
+        for n, r in enumerate(read_csv_rows(p("topics.csv")), start=2):
+            where = f"topics.csv line {n}"
+            tid = r.get("id", "")
+            if not tid:
+                errors.append(f"{where}: empty id")
+                continue
+            if tid in topics:
+                errors.append(f"{where}: duplicate id {tid}")
+            try:
+                mins = hours_to_minutes(r.get("hours", ""), where)
+            except ValueError as e:
+                errors.append(str(e))
+                continue
+            if mins <= 0:
+                errors.append(f"{where}: hours must be positive")
+            need_multiple(mins, f"{where} ({tid})")
+            ins = r.get("instructor", "")
+            if ins not in instructors:
+                errors.append(f"{where}: instructor {ins!r} not in day.json instructors {sorted(instructors)}")
+            topics[tid] = Topic(tid, r.get("name", tid) or tid, mins, ins)
+    except OSError as e:
+        errors.append(f"topics.csv: {e}")
+
+    # sequence
+    sequence = []
+    try:
+        for n, r in enumerate(read_csv_rows(p("sequence.csv")), start=2):
+            tid = r.get("topic_id", "")
+            if tid not in topics:
+                errors.append(f"sequence.csv line {n}: unknown topic {tid!r}")
+                continue
+            if tid in sequence:
+                warnings.append(f"sequence.csv line {n}: topic {tid} appears more than once")
+            sequence.append(tid)
+    except OSError as e:
+        errors.append(f"sequence.csv: {e}")
+    unused = [t for t in topics if t not in sequence]
+    if unused:
+        warnings.append("Topics not in the sequence: " + ", ".join(unused))
+
+    # timetable (optional)
+    timetable = None
+    if os.path.exists(p("timetable.csv")):
+        timetable = []
+        for n, r in enumerate(read_csv_rows(p("timetable.csv")), start=2):
+            where = f"timetable.csv line {n}"
+            try:
+                d = int(r.get("day", "")) - 1
+                st = parse_hhmm(r.get("start", ""), where)
+                en = parse_hhmm(r.get("end", ""), where)
+            except ValueError as e:
+                errors.append(f"{where}: {e}")
+                continue
+            what = r.get("what", "")
+            if what.upper() in ("BREAK", "LUNCH"):
+                what = what.upper()
+            elif what not in topics:
+                errors.append(f"{where}: unknown topic {what!r}")
+                continue
+            if not (0 <= d < ndays):
+                errors.append(f"{where}: day must be 1..{ndays}")
+                continue
+            if en <= st:
+                errors.append(f"{where}: end must be after start")
+                continue
+            need_multiple(st, where + " start")
+            need_multiple(en, where + " end")
+            timetable.append(TimetableRow(d, st, en, what, n))
+
+    if errors:
+        raise ConfigError(errors)
+    return Config(
+        title=day.get("title", "Syllabus"),
+        resolution=res, days=ndays, day_labels=labels,
+        day_start=day_start, day_end=day_end, breaks=breaks,
+        instructors=instructors, flex=flex, weights=weights,
+        topics=topics, sequence=sequence, timetable=timetable, warnings=warnings,
+    )

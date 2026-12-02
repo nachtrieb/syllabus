@@ -1,0 +1,41 @@
+# syllabus
+
+Pack a sequence of topics into a multi-day class and draw the schedule as one
+self-contained HTML page (two day-columns, time running down, blocks colored by
+instructor). Python 3 standard library only.
+
+    python3 -m syllabus edit     # curses editor for the config files (builds the HTML too)
+    python3 -m syllabus build    # write out/schedule.html
+    python3 -m syllabus check    # text summary and badness breakdown for every mode
+    python3 -m unittest discover -s tests -t .
+
+## Config (`config/`)
+
+- `day.json`: title, `resolution_min`, days and labels, `day_start`/`day_end`,
+  `breaks` (name, start, minutes, kind `short`|`lunch`), `instructors`
+  (key -> name, color; must include `both`), `flex` limits, badness `weights`.
+- `topics.csv`: `id,name,hours,instructor` (instructor key or `both`).
+- `sequence.csv`: `topic_id`, one row per topic in teaching order.
+- `timetable.csv` (optional): `day,start,end,what` with `what` a topic id,
+  `BREAK` or `LUNCH`. Enables the strict-timetable mode. If a day has any
+  BREAK/LUNCH rows they replace that day's nominal breaks.
+  See `config/timetable.example.csv`.
+
+Durations, times and shift limits must be multiples of `resolution_min`.
+
+## Modes (toggle at the top of the page)
+
+1. **Strict timetable**: your exact times; the tool checks overlaps, gaps,
+   totals per topic and day bounds, and scores the badness.
+2. **Strict schedule**: nominal breaks; topics back to back.
+3. **Flexible schedule**: each break may move by up to `flex.*_shift_min`,
+   lunch may be trimmed or extended by up to `flex.lunch_resize_min` (never below
+   `lunch_min_minutes`); every layout is tried and the least badness wins.
+   The day end never moves.
+
+Badness, per `weights`: a topic paused at a short break, at lunch, overnight;
+a piece of a split topic shorter than `short_piece_threshold_min` (per 15 min
+short); each 15 min a break is moved; each 15 min lunch is resized. Content that
+does not fit is reported as overflow and minimised first.
+
+Saves from the editor keep a timestamped UTC backup in `config/.backups/`.

@@ -1,0 +1,186 @@
+import itertools
+import random
+import unittest
+
+from syllabus import config, pack
+from syllabus.config import parse_hhmm as T
+from tests.helpers import make_config
+
+
+def invariants(tc, cfg, s):
+    """Checks every packed schedule must pass."""
+    for d in range(cfg.days):
+        spans = [(b.start, b.end) for b in s.day_breaks[d]] + [(p.start, p.end) for p in s.pieces if p.day == d]
+        spans.sort()
+        for a, b in zip(spans, spans[1:]):
+            tc.assertLessEqual(a[1], b[0], f"overlap on day {d}: {a} {b}")
+        for a, b in spans:
+            tc.assertGreaterEqual(a, cfg.day_start)
+            tc.assertLessEqual(b, cfg.day_end)
+        lunch = [b for b in s.day_breaks[d] if b.kind == "lunch"]
+        for b in lunch:
+            tc.assertGreaterEqual(b.minutes, min(cfg.flex["lunch_min_minutes"], [x for x in cfg.breaks if x.kind == "lunch"][0].minutes))
+    placed = {}
+    for p in s.pieces:
+        tc.assertGreater(p.minutes, 0)
+        tc.assertEqual(p.start % cfg.resolution, 0)
+        placed[p.topic_id] = placed.get(p.topic_id, 0) + p.minutes
+    over = dict()
+    for tid, m in s.overflow:
+        over[tid] = over.get(tid, 0) + m
+    for tid in cfg.sequence:
+        tc.assertEqual(placed.get(tid, 0) + over.get(tid, 0), cfg.topics[tid].minutes, tid)
+    # pieces follow the sequence order
+    order = [p.topic_id for p in sorted(s.pieces, key=lambda p: (p.day, p.start))]
+    dedup = [t for i, t in enumerate(order) if i == 0 or order[i - 1] != t]
+    tc.assertEqual(dedup, [t for t in cfg.sequence if t in placed])
+
+
+class TestConfig(unittest.TestCase):
+    def test_hours_exact(self):
+        self.assertEqual(config.hours_to_minutes("0.1"), 6)
+        self.assertEqual(config.hours_to_minutes("1.25"), 75)
+        self.assertEqual(config.hours_to_minutes("3"), 180)
+        with self.assertRaises(ValueError):
+            config.hours_to_minutes("0.33")
+
+    def test_resolution_enforced(self):
+        d = make_config(topics=[("X", "Odd", "0.1", "A")])
+        with self.assertRaises(config.ConfigError) as e:
+            config.load(d)
+        self.assertIn("multiple of resolution_min", str(e.exception))
+
+    def test_resolution_6_minutes(self):
+        d = make_config(topics=[("X", "Tenth", "0.1", "A"), ("Y", "Rest", "2.9", "B")],
+                        day_overrides={"resolution_min": 6, "flex": {"short_break_shift_min": 12, "lunch_shift_min": 12,
+                                                                     "lunch_resize_min": 12, "lunch_min_minutes": 60,
+                                                                     "min_session_min": 30}})
+        # 15-minute breaks are not multiples of 6
+        with self.assertRaises(config.ConfigError):
+            config.load(d)
+        d = make_config(topics=[("X", "Tenth", "0.1", "A"), ("Y", "Rest", "2.9", "B")],
+                        day_overrides={"resolution_min": 6,
+                                       "breaks": [{"name": "Break", "start": "09:30", "minutes": 12},
+                                                  {"name": "Lunch", "start": "11:12", "minutes": 90, "kind": "lunch"},
+                                                  {"name": "Break", "start": "14:18", "minutes": 12}],
+                                       "flex": {"short_break_shift_min": 12, "lunch_shift_min": 12,
+                                                "lunch_resize_min": 12, "lunch_min_minutes": 60, "min_session_min": 30}})
+        cfg = config.load(d)
+        for s in pack.all_schedules(cfg):
+            invariants(self, cfg, s)
+
+    def test_bad_instructor_and_unknown_topic(self):
+        d = make_config(topics=[("X", "A topic", "1", "Z")], sequence=["X", "NOPE"])
+        with self.assertRaises(config.ConfigError) as e:
+            config.load(d)
+        msg = str(e.exception)
+        self.assertIn("instructor 'Z'", msg)
+        self.assertIn("unknown topic 'NOPE'", msg)
+
+
+class TestPack(unittest.TestCase):
+    def test_sample_both_modes(self):
+        cfg = config.load(make_config())
+        for flexible in (False, True):
+            s = pack.pack(cfg, flexible)
+            invariants(self, cfg, s)
+            self.assertEqual(s.overflow, [])
+
+    def test_three_hour_topic_fills_sessions_1_and_2(self):
+        # R.'s example: a 3 h topic starts in session 1, pauses for the break, finishes in session 2.
+        cfg = config.load(make_config(topics=[("X", "Long", "3", "A"), ("Y", "Next", "1.5", "B")]))
+        s = pack.pack(cfg, flexible=False)
+        xs = [(p.start, p.end) for p in s.pieces if p.topic_id == "X"]
+        self.assertEqual(xs, [(T("08:00"), T("09:30")), (T("09:45"), T("11:15"))])
+        self.assertEqual(len(s.items), 1)
+        self.assertIn("paused over a break", s.items[0].text)
+        f = pack.pack(cfg, flexible=True)
+        self.assertEqual(f.badness, s.badness)  # nothing to gain by moving breaks
+
+    def test_flexible_delays_lunch_to_finish_topic(self):
+        # Topic ends 15 min after nominal lunch start: strict splits it, flexible delays lunch.
+        cfg = config.load(make_config(topics=[("X", "Morning", "3.25", "A"), ("Y", "Afternoon", "2", "B")]))
+        s = pack.pack(cfg, flexible=False)
+        f = pack.pack(cfg, flexible=True)
+        self.assertTrue(any("short piece" in i.text for i in s.items))
+        lunch = [b for b in f.day_breaks[0] if b.kind == "lunch"][0]
+        self.assertEqual(lunch.start, T("11:30"))
+        self.assertLess(f.badness, s.badness)
+        self.assertEqual([p.end for p in f.pieces if p.topic_id == "X"][-1], T("11:30"))
+        invariants(self, cfg, f)
+
+    def test_zero_flex_equals_strict(self):
+        d = make_config(day_overrides={"flex": {"short_break_shift_min": 0, "lunch_shift_min": 0, "lunch_resize_min": 0}})
+        cfg = config.load(d)
+        s, f = pack.pack(cfg, False), pack.pack(cfg, True)
+        self.assertEqual(s.badness, f.badness)
+        self.assertEqual([(p.day, p.start, p.end) for p in s.pieces], [(p.day, p.start, p.end) for p in f.pieces])
+
+    def test_overflow(self):
+        topics = [(f"T{i}", f"Topic {i}", "2", "A") for i in range(7)]  # 14 h > 12 h
+        cfg = config.load(make_config(topics=topics))
+        s = pack.pack(cfg, False)
+        self.assertEqual(sum(m for _, m in s.overflow), 14 * 60 - 12 * 60)
+        self.assertTrue(any(p[0] == "error" for p in s.problems))
+        invariants(self, cfg, s)
+        f = pack.pack(cfg, True)
+        # trimming lunch by 15 min on each day buys 30 min
+        self.assertEqual(sum(m for _, m in f.overflow), 14 * 60 - 12 * 60 - 30)
+        invariants(self, cfg, f)
+
+    def test_random_invariants_and_flexible_not_worse(self):
+        rng = random.Random(20261202)
+        for trial in range(60):
+            n = rng.randint(1, 10)
+            topics = [(f"T{i}", f"Topic {i}", f"{rng.randint(1, 12) * 0.25:g}", rng.choice(["A", "B", "both"])) for i in range(n)]
+            cfg = config.load(make_config(topics=topics))
+            s, f = pack.pack(cfg, False), pack.pack(cfg, True)
+            invariants(self, cfg, s)
+            invariants(self, cfg, f)
+            if not s.overflow:
+                self.assertFalse(f.overflow)
+                self.assertLessEqual(f.badness, s.badness + 1e-9, topics)
+
+    def test_dp_matches_brute_force(self):
+        """Independent check of the optimiser: try every pair of day layouts directly."""
+        rng = random.Random(7)
+        for trial in range(8):
+            n = rng.randint(3, 8)
+            topics = [(f"T{i}", f"Topic {i}", f"{rng.randint(1, 10) * 0.25:g}", "A") for i in range(n)]
+            cfg = config.load(make_config(topics=topics))
+            f = pack.pack(cfg, True)
+            lays = list(pack.layouts(cfg, True))
+            stream = pack._Stream(cfg)
+            best = None
+            for l1, l2 in itertools.product(lays, repeat=2):
+                p1, c1, _, _ = pack._fill_day(cfg, stream, 0, l1[0], 0, False)
+                p2, c2, _, _ = pack._fill_day(cfg, stream, 1, l2[0], p1, True)
+                key = (stream.total - min(p2, stream.total), round(l1[1] + l2[1] + c1 + c2, 6))
+                best = key if best is None or key < best else best
+            got = (sum(m for _, m in f.overflow), round(f.badness, 6))
+            self.assertEqual(got, best, topics)
+
+
+class TestTimetable(unittest.TestCase):
+    def test_overlap_and_shortfall(self):
+        d = make_config(topics=[("X", "Alpha", "2", "A"), ("Y", "Beta", "1", "B")],
+                        timetable=[("1", "08:00", "09:30", "X"), ("1", "09:00", "10:00", "Y")])
+        cfg = config.load(d)
+        s = pack.check_timetable(cfg)
+        texts = [t for sev, t in s.problems]
+        self.assertTrue(any("overlaps" in t for t in texts))
+        self.assertTrue(any("'Alpha': timetable gives 90 min, topic needs 120 min" in t for t in texts))
+
+    def test_clean_timetable_with_own_breaks(self):
+        d = make_config(topics=[("X", "Alpha", "3.5", "A")],
+                        timetable=[("1", "08:00", "09:45", "X"), ("1", "09:45", "10:00", "BREAK"),
+                                   ("1", "10:00", "11:45", "X"), ("1", "11:45", "13:00", "LUNCH")])
+        cfg = config.load(d)
+        s = pack.check_timetable(cfg)
+        self.assertFalse([p for p in s.problems if p[0] in ("error", "warning")])
+        self.assertEqual(s.badness, 1.0)  # one pause at a short break
+        self.assertIsNotNone(pack.all_schedules(cfg)[0].mode == "timetable")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,50 @@
+import os
+import re
+import tempfile
+import unittest
+
+from syllabus import config, pack, render
+from syllabus.safeio import safe_write
+from syllabus.__main__ import build
+from tests.helpers import make_config
+
+
+def read(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+class TestSafeWrite(unittest.TestCase):
+    def test_backup_then_replace(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "f.csv")
+        self.assertIsNone(safe_write(p, "one\n"))
+        bak = safe_write(p, "two\n")
+        self.assertTrue(os.path.exists(bak))
+        self.assertEqual(read(bak), "one\n")
+        self.assertEqual(read(p), "two\n")
+        self.assertEqual([f for f in os.listdir(d) if f.endswith(".tmp")], [])
+
+
+class TestRender(unittest.TestCase):
+    def test_self_contained_html(self):
+        d = make_config()
+        out = os.path.join(tempfile.mkdtemp(), "s.html")
+        cfg, schedules = build(d, out)
+        text = read(out)
+        self.assertTrue(text.startswith("<!DOCTYPE html>"))
+        self.assertNotRegex(text, r'(src|href)="(https?:)?//')  # nothing external
+        for s in schedules:
+            self.assertIn(f'id="mode-{s.mode}"', text)
+        self.assertEqual(text.count('class="blk'), sum(len(s.pieces) for s in schedules))
+
+    def test_escaping(self):
+        d = make_config(topics=[("X", "<b>bold</b> & co", "1", "A")])
+        cfg = config.load(d)
+        text = render.render(cfg, pack.all_schedules(cfg))
+        self.assertNotIn("<b>bold</b>", text)
+        self.assertIn("&lt;b&gt;bold&lt;/b&gt; &amp; co", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
