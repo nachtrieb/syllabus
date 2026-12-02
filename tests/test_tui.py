@@ -79,6 +79,15 @@ class TestTuiHelpers(unittest.TestCase):
         self.assertEqual(tui.add_day(data, after=0), 1)
         self.assertEqual(data["day_labels"][1], "Day 4")
 
+    def test_parse_style_block(self):
+        text = '"style": {\n  "saturation": 0.39,\n  "hue": 0,\n  "brightness": 1.15,\n  "palette": ["#FBB4AE", "#B3CDE3"]\n}'
+        self.assertEqual(tui.parse_style_block(text),
+                         {"saturation": 0.39, "hue": 0, "brightness": 1.15, "palette": ["#FBB4AE", "#B3CDE3"]})
+        self.assertEqual(tui.parse_style_block('{"hue": 30}'), {"hue": 30})
+        for bad in ('"style": {"hue": "x"}', '"style": {"palette": ["red"]}', '"style": {"oops": 1}', '"style": {'):
+            with self.assertRaises(ValueError):
+                tui.parse_style_block(bad)
+
     def test_wrap_status(self):
         text = "a move | Enter next line | e edit | n new | x delete | Ctrl-T save | Ctrl-X quit"
         lines = tui.wrap_status(text, 30)

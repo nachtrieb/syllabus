@@ -22,6 +22,7 @@ Table screen (topics.csv = topics and sequence; timetable.csv)
 Form screen (day.json: every scalar setting, one per line)
   Up/Down   move                     Enter   next line
   e         edit the value
+  p         paste a style block (from the page's Copy settings button)
   +         add a day (after the day label under the cursor, else at the end)
   -         remove the day under the cursor (asks y/n)
   n         add an instructor to the roster
@@ -712,6 +713,72 @@ def add_day(data, after=None):
     return i
 
 
+def parse_style_block(text):
+    """Parse a pasted style block (as the page's Copy settings gives it) into a dict.
+
+    Accepts '"style": {...}' or just '{...}'. Raises ValueError with a reason."""
+    t = text.strip().rstrip(",")
+    if not t.startswith("{"):
+        t = "{" + t + "}"
+    try:
+        obj = json.loads(t)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"not valid JSON ({e.msg} at line {e.lineno} col {e.colno})")
+    st = obj.get("style", obj) if isinstance(obj, dict) else None
+    if not isinstance(st, dict):
+        raise ValueError("expected a style object")
+    known = {"saturation", "hue", "brightness", "palette"}
+    extra = set(st) - known
+    if extra:
+        raise ValueError("unknown key(s): " + ", ".join(sorted(extra)))
+    for k in ("saturation", "hue", "brightness"):
+        if k in st and not isinstance(st[k], (int, float)):
+            raise ValueError(f"{k} must be a number")
+    if "palette" in st:
+        pal = st["palette"]
+        import re
+        if not (isinstance(pal, list) and pal and all(isinstance(c, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", c) for c in pal)):
+            raise ValueError("palette must be a list of #RRGGBB colours")
+    return st
+
+
+def paste_box(stdscr):
+    """Collect pasted text until its braces balance. Returns the text, or None on Esc."""
+    h, w = stdscr.getmaxyx()
+    bh, bw = min(h - 2, 14), min(w - 4, 90)
+    box = curses.newwin(bh, bw, max(0, (h - bh) // 2), max(0, (w - bw) // 2))
+    buf, depth, started = [], 0, False
+    while True:
+        box.erase()
+        box.box()
+        safe_addstr(box, 0, 2, " Paste the style block (from the page's Copy settings); Esc cancels ", cp(C_HEADER) | curses.A_BOLD)
+        lines = "".join(buf).split("\n")[-(bh - 3):]
+        for i, line in enumerate(lines):
+            safe_addstr(box, 1 + i, 2, line[: bw - 4], cp(C_FIELD))
+        safe_addstr(box, bh - 2, 2, f"{len(buf)} characters", cp(C_PRIOR))
+        box.refresh()
+        k = read_key(stdscr)
+        if k == "\x1b":
+            return None
+        if k in (curses.KEY_BACKSPACE, "\x7f", "\x08"):
+            if buf:
+                c = buf.pop()
+                depth += (c == "}") - (c == "{")
+            continue
+        if not isinstance(k, str):
+            continue
+        if k == "\r":
+            k = "\n"
+        buf.append(k)
+        if k == "{":
+            depth += 1
+            started = True
+        elif k == "}":
+            depth -= 1
+        if started and depth <= 0:
+            return "".join(buf)
+
+
 def timetable_note(config_dir, day_index):
     """Warning text if timetable.csv uses this day (rows are numbered by day)."""
     try:
@@ -749,7 +816,7 @@ def form_screen(stdscr, config_dir):
         while isinstance(n, int) and len(labels) < n:
             labels.append(f"Day {len(labels) + 1}")
         msg = "'days' is now the number of day_labels; removed it (unsaved)."
-    status = "↑↓ move | Enter next line | e edit | + add day | - remove day | n add instructor | x remove instructor | Ctrl-T save | b back | Ctrl-X quit"
+    status = "↑↓ move | Enter next line | e edit | p paste style | + add day | - remove day | n add instructor | x remove instructor | Ctrl-T save | b back | Ctrl-X quit"
 
     def dirty():
         return {p: show(v) for p, v in flatten(data)} != saved
@@ -798,6 +865,19 @@ def form_screen(stdscr, config_dir):
                     set_path(data, p, convert(new.strip(), v))
                 except ValueError as e:
                     msg = f"Not changed: {p}: {e}"
+        elif k == ord("p"):
+            text = paste_box(stdscr)
+            stdscr.clear()
+            if text is not None:
+                try:
+                    st = parse_style_block(text)
+                except ValueError as e:
+                    msg = f"Style not changed: {e}"
+                else:
+                    data.setdefault("style", {}).update(st)
+                    names = [q for q, _ in flatten(data)]
+                    cy = names.index(next(q for q in names if q.startswith("style.")))
+                    msg = "Style pasted (green = changed). Ctrl-T to save."
         elif k == ord("+"):
             parts = _parts(fields[cy][0])
             after = int(parts[1][1:-1]) if parts[0] == "day_labels" and len(parts) > 1 else None

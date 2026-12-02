@@ -17,6 +17,7 @@ Per R.'s curses conventions. One column per screen of `python3 -m syllabus edit`
 | `b` | | back to picker (asks if unsaved) | back to picker (asks if unsaved) | back to picker |
 | Esc | | cancel typing | cancel typing | |
 | Space | | toggle a ■/· column: instructor or `in` (topics) | | |
+| `p` | | | paste style block (from the page's Copy settings) | |
 | `+` / `-` | | | add day / remove day under cursor (y/n) | |
 | PgUp PgDn | | page | page | page |
 

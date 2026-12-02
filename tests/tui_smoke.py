@@ -32,7 +32,9 @@ send(DOWN); send(DOWN); send(RIGHT); send(RIGHT); send(b" ")   # row 4 (T4): 'in
 send(b"\x14")                      # Ctrl-T save
 send(b"b")
 send(UP); send(b"\r")              # Day settings
-send(b"n"); send(b"+"); send(b"\x14"); send(b"b")   # add instructor C and a day, save
+send(b"n"); send(b"+")              # add instructor C and a day
+send(b"p"); send(b'"style": {\r  "saturation": 0.39,\r  "hue": 0,\r  "brightness": 1.15,\r  "palette": ["#FBB4AE", "#B3CDE3"]\r}')   # paste style
+send(b"\x14"); send(b"b")          # save
 send(DOWN); send(DOWN); send(DOWN); send(b"\r")   # Results
 send(b"\x1b[6~"); send(b"b")
 send(DOWN); send(b"\r")            # Build HTML
@@ -42,7 +44,7 @@ os.waitpid(pid,0)
 print(open(os.path.join(d,"topics.csv")).read())
 print("sequence.csv still there:", os.path.exists(os.path.join(d,"sequence.csv")))
 import json
-j=json.load(open(os.path.join(d,"day.json"))); print(j["instructors"], j["day_labels"])
+j=json.load(open(os.path.join(d,"day.json"))); print(j["instructors"], j["day_labels"], j["style"])
 print(sorted(os.listdir(os.path.join(d,".backups"))), os.path.exists(out))
 txt = buf.decode("utf-8","replace")
 import re
