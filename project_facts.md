@@ -2,6 +2,7 @@
 
 - Stage: Drafting (building the tool). Push-back level per norms N.1: drafting.
 - Repo: `nachtrieb/syllabus` (private). Default branch `main`.
+- Git workflow: R. and Claude only. Work on `main` directly: pull, commit, push. No branches, no PRs. R.'s clone uses `pull.rebase true`.
 - Tests that guard the project: `python3 -m unittest discover -s tests -t .`
 - Build the HTML: `python3 -m syllabus build` -> `out/schedule.html`
 - Edit config: `python3 -m syllabus edit`

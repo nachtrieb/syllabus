@@ -24,20 +24,20 @@ def send(s): os.write(fd, s); pump(0.8)
 pump(3)
 DOWN=b"\x1bOB"; RIGHT=b"\x1bOC"
 UP=b"\x1bOA"
-send(DOWN); send(b"\r")            # Topics and sequence (fixture is the older format + sequence.csv)
+send(b"\r")                       # Topics and sequence (fixture is the older format + sequence.csv)
 send(RIGHT); send(b"e"); send(b"\x1bOF"); send(b"!"); send(b"\r")   # row 1 name += "!"
 send(UP); send(RIGHT); send(RIGHT); send(b" ")   # row 1, column B: toggle off
 send(b"]")                         # move T1 below T2
 send(DOWN); send(DOWN); send(RIGHT); send(RIGHT); send(b" ")   # row 4 (T4): 'in' off
 send(b"\x14")                      # Ctrl-T save
 send(b"b")
-send(UP); send(b"\r")              # Day settings
+send(DOWN); send(DOWN); send(b"\r")  # Day settings (cursor skips the gap)
 send(b"n"); send(b"+")              # add instructor C and a day
 send(b"p"); send(b'"style": {\r  "saturation": 0.39,\r  "hue": 0,\r  "brightness": 1.15,\r  "palette": ["#FBB4AE", "#B3CDE3"]\r}')   # paste style
 send(b"\x14"); send(b"b")          # save
-send(DOWN); send(DOWN); send(DOWN); send(b"\r")   # Results
+send(DOWN); send(b"\r")            # Results
 send(b"\x1b[6~"); send(b"b")
-send(DOWN); send(b"\r")            # Build HTML
+send(UP); send(UP); send(b"\r")    # Build HTML
 send(b"\x18")                       # Ctrl-X
 pump(1)
 os.waitpid(pid,0)

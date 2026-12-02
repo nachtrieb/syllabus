@@ -17,6 +17,18 @@ class TestTuiHelpers(unittest.TestCase):
         with self.assertRaises(ValueError):
             tui.convert("abc", 1)
 
+    def test_picker_order_and_gap(self):
+        labels = [l for l, _ in tui.ITEMS]
+        self.assertEqual(labels[:2], ["Topics and sequence", "Build HTML"])
+        self.assertEqual(tui.N_REAL, 5)
+        build = labels.index("Build HTML")
+        day = labels.index("Day settings")
+        self.assertEqual(tui.step(build, +1), day)      # skips the blank rows
+        self.assertEqual(tui.step(day, -1), build)
+        self.assertEqual(tui.step(0, -1), 0)            # stays at the ends
+        last = len(tui.ITEMS) - 1
+        self.assertEqual(tui.step(last, +1), last)
+
     def test_table_roundtrip(self):
         d = make_config()
         cols, rows = tui.read_table(os.path.join(d, "topics.csv"), tui.TABLES["topics.csv"])

@@ -4,6 +4,8 @@ Invocation:
   python3 -m syllabus edit [--config DIR] [--out FILE]
 
 Picker screen (pick a file or an action)
+  Order: Topics and sequence, Build HTML; then, after a gap, the set-up-once
+  items: Day settings, Results, Timetable.
   Up/Down   move              Enter   select
   Ctrl-V    build the HTML and open it in the browser
   Ctrl-X    quit
@@ -1029,13 +1031,27 @@ def results_screen(stdscr, config_dir):
 
 # ---------------------------------------------------------------- picker
 
+# Everyday items first, set-up-once items after a gap (R., 2026-12-02).
+# SEP rows are blank and the cursor skips them.
+SEP = ("", "-")
 ITEMS = [
-    ("Day settings", "day.json"),
     ("Topics and sequence", "topics.csv"),
-    ("Timetable (strict-timetable mode)", "timetable.csv"),
-    ("Results: badness, checks, sequence", "results"),
     ("Build HTML", None),
+    SEP,
+    SEP,
+    ("Day settings", "day.json"),
+    ("Results: badness, checks, sequence", "results"),
+    ("Timetable (strict-timetable mode)", "timetable.csv"),
 ]
+N_REAL = sum(1 for it in ITEMS if it is not SEP)
+
+
+def step(cy, d):
+    """Move the picker cursor by d (+1/-1), skipping SEP rows; stay put at the ends."""
+    i = cy + d
+    while 0 <= i < len(ITEMS) and ITEMS[i] is SEP:
+        i += d
+    return i if 0 <= i < len(ITEMS) else cy
 
 
 def do_build(config_dir, out_path, view=False):
@@ -1064,9 +1080,11 @@ def picker(stdscr, config_dir, out_path, state):
         stdscr.erase()
         h, w = stdscr.getmaxyx()
         draw_title(stdscr, "Syllabus", os.path.basename(os.path.abspath(config_dir)))
-        safe_addstr(stdscr, 1, 0, f" {len(ITEMS)} items", cp(C_PRIOR))
+        safe_addstr(stdscr, 1, 0, f" {N_REAL} items", cp(C_PRIOR))
         safe_addstr(stdscr, 2, 0, "─" * w, cp(C_PRIOR))
         for i, (label, fname) in enumerate(ITEMS):
+            if ITEMS[i] is SEP:
+                continue
             is_file = fname is not None and "." in fname
             exists = not is_file or os.path.exists(os.path.join(config_dir, fname))
             text = f"  {label:<36} {fname if is_file else ''}" + ("" if exists else "  (none yet)")
@@ -1079,9 +1097,9 @@ def picker(stdscr, config_dir, out_path, state):
         stdscr.refresh()
         k = stdscr.getch()
         if k == curses.KEY_UP:
-            cy = max(0, cy - 1)
+            cy = step(cy, -1)
         elif k == curses.KEY_DOWN:
-            cy = min(len(ITEMS) - 1, cy + 1)
+            cy = step(cy, +1)
         elif k in (10, 13, curses.KEY_ENTER):
             state["cy"] = cy
             if ITEMS[cy][1] is None:
