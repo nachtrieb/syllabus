@@ -54,6 +54,14 @@ def palette_vars(pal):
     return ";".join(out)
 
 
+def style_block(st):
+    """The day.json 'style' entry, formatted for pasting."""
+    pal = ", ".join(json.dumps(c) for c in st["palette"])
+    return ('"style": {\n'
+            f'  "saturation": {st["saturation"]:g},\n  "hue": {st["hue"]:g},\n'
+            f'  "brightness": {st["brightness"]:g},\n  "palette": [{pal}]\n}}')
+
+
 def block_fill(cfg, keys):
     """CSS background, text colour and class for a block taught by `keys`.
 
@@ -152,7 +160,8 @@ h1{font-size:22px;margin:0 0 4px} h3{font-size:15px;margin:18px 0 6px}
 .sub{color:#666;margin:0 0 14px}
 .controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:0 0 12px}
 .toggle{display:inline-flex;border:1px solid #888;border-radius:6px;overflow:hidden}
-.sat{font-size:13px;color:#444} #palhex{font-size:11px;color:#666}
+.sat{font-size:13px;color:#444}
+#stylejson{font-size:11px;color:#666;margin:0 0 10px;white-space:pre-wrap} #copy{font:inherit;font-size:13px;padding:3px 10px}
 .sat input{vertical-align:middle} .sat output{display:inline-block;width:3.2em;font-variant-numeric:tabular-nums}
 .toggle button{font:inherit;border:0;padding:6px 14px;background:#f4f4f4;cursor:pointer;border-right:1px solid #ccc}
 .toggle button:last-child{border-right:0}
@@ -199,11 +208,24 @@ document.getElementById('sat').addEventListener('input',function(e){
  document.body.style.setProperty('--sat',(e.target.value/100).toString());
  document.getElementById('satv').textContent=(e.target.value/100).toFixed(2);
 });
+var CUR={sat:null,hue:null,bri:null,pal:null};
+function styleText(){
+ var sat=document.getElementById('sat').value/100,hue=+document.getElementById('hue').value,bri=document.getElementById('bri').value/100;
+ var p=PALETTES[document.getElementById('pal').value];
+ return '"style": {\\n  "saturation": '+(+sat.toFixed(2))+',\\n  "hue": '+hue+',\\n  "brightness": '+(+bri.toFixed(2))+',\\n  "palette": ['+p.map(function(c){return '"'+c+'"'}).join(', ')+']\\n}';
+}
+function refreshStyle(){document.getElementById('stylejson').textContent=styleText();}
+['sat','hue','bri','pal'].forEach(function(id){document.getElementById(id).addEventListener('input',refreshStyle);document.getElementById(id).addEventListener('change',refreshStyle);});
+document.getElementById('copy').addEventListener('click',function(){
+ var t=styleText(),b=this;
+ function done(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy settings'},1500);}
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,fallback);}else{fallback();}
+ function fallback(){var r=document.createRange();r.selectNodeContents(document.getElementById('stylejson'));var s=window.getSelection();s.removeAllRanges();s.addRange(r);try{document.execCommand('copy');done();}catch(e){b.textContent='Select and copy the text below';}}
+});
 function lum(h){h=h.replace('#','');var c=[0,2,4].map(function(i){var v=parseInt(h.substr(i,2),16)/255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)});return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2];}
 document.getElementById('pal').addEventListener('change',function(e){
  var p=PALETTES[e.target.value];
  for(var i=0;i<NSLOTS;i++){var c=p[i%p.length];document.body.style.setProperty('--c'+i,c);document.body.style.setProperty('--f'+i,lum(c)>0.35?'#111':'#fff');}
- document.getElementById('palhex').textContent=JSON.stringify(p.slice(0,NUSED));
 });
 document.getElementById('bri').addEventListener('input',function(e){
  document.body.style.setProperty('--bri',(e.target.value/100).toString());
@@ -256,7 +278,9 @@ def render(cfg, schedules, source=""):
     opts = '<option value="day.json">day.json</option>' + "".join(
         f'<option value="{_e(n)}">{_e(n)}</option>' for n in PRESETS)
     parts.append(f'<label class="sat">Palette <select id="pal">{opts}</select></label>'
-                 f'<code id="palhex" title="paste into day.json style.palette">{_e(json.dumps(cfg.palette[:max(len(cfg.teaching) + 1, 2)]))}</code></div>')
+                 '<button id="copy" type="button" title="copies the style block for day.json">Copy settings</button></div>')
+    style_now = {"saturation": sat / 100, "hue": hue, "brightness": bri / 100, "palette": cfg.palette}
+    parts.append(f'<pre id="stylejson" title="paste over \'style\' in day.json">{_e(style_block(style_now))}</pre>')
     palettes = dict(PRESETS, **{"day.json": cfg.palette})
     parts.append(f'<script>var PALETTES={json.dumps(palettes)},NUSED={max(len(cfg.teaching) + 1, 2)},NSLOTS={NSLOTS};</script>')
     parts.append('<div class="legend">')

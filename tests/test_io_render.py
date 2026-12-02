@@ -47,6 +47,11 @@ class TestRender(unittest.TestCase):
         self.assertIn("--c0:#0072B2", text)  # fixture palette = Okabe-Ito
         self.assertNotIn("mono", text)  # black and white = saturation 0
 
+    def test_style_block_pastes_as_json(self):
+        import json
+        st = {"saturation": 0.39, "hue": 0, "brightness": 1.15, "palette": ["#FBB4AE", "#B3CDE3"]}
+        self.assertEqual(json.loads("{" + render.style_block(st) + "}"), {"style": st})
+
     def test_escaping(self):
         d = make_config(topics=[("X", "<b>bold</b> & co", "1", "A")])
         cfg = config.load(d)
