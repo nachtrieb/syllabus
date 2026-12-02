@@ -49,4 +49,4 @@ skill; safe-save with timestamped backups (N.5).
 
 ## Session log
 
-- 2026-12-02 UTC: kickoff; frame agreed; first build.
+- 2026-12-02 UTC: kickoff; frame agreed; first build: packer (strict, flexible by exhaustive search + DP over days, timetable check), HTML, curses editor; 20 tests pass. Open: R. to try it on the real topic list.
