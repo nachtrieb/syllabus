@@ -72,14 +72,14 @@ class TestTuiHelpers(unittest.TestCase):
         d = make_config()
         _, rows = tui.read_table(os.path.join(d, "sequence.csv"), tui.TABLES["sequence.csv"])
         heads, kinds, vals = tui.computed_columns(d, "sequence.csv", rows)
-        self.assertEqual(heads, ["topic", "hours", "Instructor A", "Instructor B", "cum h"])
-        self.assertEqual(kinds, ["text", "num", "mark", "mark", "num"])
-        self.assertEqual(vals[0], ["Introduction", "1", "x", "x", "1"])
-        self.assertEqual(vals[1], ["Foundations", "3", "x", "", "4"])
-        self.assertEqual(vals[-1][-1], "11.5")
+        self.assertEqual(heads, ["topic", "Instructor A", "Instructor B", "hours", "cum h"])
+        self.assertEqual(kinds, ["text", "mark", "mark", "num", "num"])
+        self.assertEqual(vals[0], ["Introduction", "x", "x", "1.00", "1.00"])
+        self.assertEqual(vals[1], ["Foundations", "x", "", "3.00", "4.00"])
+        self.assertEqual(vals[-1][-1], "11.50")
         # only instructors involved in the sequence get a column
         heads, _, vals = tui.computed_columns(d, "sequence.csv", rows[1:2])  # Foundations: A only
-        self.assertEqual(heads, ["topic", "hours", "Instructor A", "cum h"])
+        self.assertEqual(heads, ["topic", "Instructor A", "hours", "cum h"])
 
     def test_wrap_status(self):
         text = "a move | Enter next line | e edit | n new | x delete | Ctrl-T save | Ctrl-X quit"

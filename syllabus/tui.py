@@ -348,8 +348,8 @@ def column_layout(headings, natural, kinds, avail):
 def computed_columns(config_dir, fname, rows):
     """Read-only columns shown after the editable ones: (headings, kinds, values per row).
 
-    sequence.csv: topic, hours, one mark column per instructor involved in the sequence,
-    cumulative hours.
+    sequence.csv: topic, one mark column per instructor involved in the sequence,
+    hours, cumulative hours (two decimals, so the points line up).
     timetable.csv: topic name."""
     if fname not in ("sequence.csv", "timetable.csv"):
         return [], [], [[] for _ in rows]
@@ -369,13 +369,13 @@ def computed_columns(config_dir, fname, rows):
         if t:
             involved.update(cfgmod.parse_instructors(t.get("instructors", t.get("instructor", "")), roster))
     keys = [k for k in roster if k in involved]
-    heads = ["topic", "hours"] + [names.get(k, k) for k in keys] + ["cum h"]
-    kinds = ["text", "num"] + ["mark"] * len(keys) + ["num"]
+    heads = ["topic"] + [names.get(k, k) for k in keys] + ["hours", "cum h"]
+    kinds = ["text"] + ["mark"] * len(keys) + ["num", "num"]
     out, acc = [], 0.0
     for r in rows:
         t = topics.get(r.values[0])
         if t is None:
-            out.append(["?? unknown topic", ""] + [""] * len(keys) + [""])
+            out.append(["?? unknown topic"] + [""] * len(keys) + ["", ""])
             continue
         try:
             hrs = float(t.get("hours", 0))
@@ -383,7 +383,8 @@ def computed_columns(config_dir, fname, rows):
             hrs = 0.0
         acc += hrs
         who = cfgmod.parse_instructors(t.get("instructors", t.get("instructor", "")), keys)
-        out.append([t.get("name", ""), f"{hrs:g}"] + [TOGGLE_ON if k in who else "" for k in keys] + [f"{acc:g}"])
+        # two decimals so the decimal points line up when right-aligned
+        out.append([t.get("name", "")] + [TOGGLE_ON if k in who else "" for k in keys] + [f"{hrs:.2f}", f"{acc:.2f}"])
     return heads, kinds, out
 
 
@@ -507,7 +508,7 @@ def table_screen(stdscr, config_dir, fname):
         elif fname == "sequence.csv":
             cap = capacity_minutes(config_dir)
             total = c_vals[-1][-1] if c_vals and c_vals[-1] and c_vals[-1][-1] else "0"
-            count = f"{len(rows)} topics in sequence, {total} h" + (f"; room for {cap / 60:g} h at nominal breaks" if cap else "")
+            count = f"{len(rows)} topics in sequence, {float(total):g} h" + (f"; room for {cap / 60:g} h at nominal breaks" if cap else "")
         else:
             count = f"{len(rows)} rows"
         safe_addstr(stdscr, 1, 0, " " + count, cp(C_PRIOR))
